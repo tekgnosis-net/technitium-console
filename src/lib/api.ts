@@ -32,7 +32,7 @@ export class ApiError extends Error {
 }
 
 type Params = Record<string, string | number | boolean | undefined>
-interface CallOpts { withToken?: boolean; node?: string }
+interface CallOpts { withToken?: boolean; node?: string; /** Send empty-string parameters instead of dropping them. */ keepEmpty?: boolean }
 
 function send(path: string, params: Params, opts: CallOpts): Promise<Response> {
   const body = new URLSearchParams()
@@ -41,7 +41,7 @@ function send(path: string, params: Params, opts: CallOpts): Promise<Response> {
     headers.Authorization = `Bearer ${getToken()}`
     body.set('token', getToken()) // form field kept for servers older than 15.0, which ignore the header
   }
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') body.set(k, String(v))
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && (v !== '' || opts.keepEmpty)) body.set(k, String(v))
   const node = nodeParam(path, activeNode, opts.node)
   if (node) body.set('node', node)
   return fetch(`${BASE}${path}`, { method: 'POST', headers, body })
@@ -174,7 +174,8 @@ export interface SettingsSummary {
   blockListUpdateIntervalHours: number; blockListNextUpdatedOn?: string
 }
 export async function getSettings() { return call<{ response: any }>('/settings/get', {}).then(r => r.response) }
-export const saveSettings = (patch: Record<string, any>) => call('/settings/set', patch)
+/** Saves exactly the given parameters; pass only what changed (see lib/settings.ts). An empty value is sent as empty. */
+export const saveSettings = (patch: Record<string, string>) => call('/settings/set', patch, { keepEmpty: true })
 
 // ---- cluster ----
 export interface ClusterNode {

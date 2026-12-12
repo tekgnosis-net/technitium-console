@@ -21,7 +21,7 @@ Please redact any session tokens.
 
 ## Development setup
 
-Requirements: Node 20+ and a reachable Technitium DNS Server.
+Requirements: Node 22 or newer (CI and the image build use Node 26) and a reachable Technitium DNS Server.
 
 ```bash
 git clone https://github.com/tekgnosis-net/technitium-console.git
@@ -56,6 +56,7 @@ src/
   lib/logMerge.ts   merges per-node query-log pages into one stream
   lib/config.ts     runtime dials read from /config.json (written at container start)
   lib/records.ts    zone-record helpers (name qualification, safe replace)
+  lib/settings.ts   settings form <-> API parameters, and the changed-only diff
   lib/format.ts     wording + display helpers (humanised labels, sorting)
   components/       Layout, command palette, reusable UI kit, Zone/DNSSEC modals
   pages/            one file per screen (Dashboard, Zones, DHCP, Settings, Admin, ...)

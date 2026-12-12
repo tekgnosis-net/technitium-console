@@ -1,7 +1,10 @@
 # --- build the SPA ---
 # The output is plain static files, so this stage always runs on the build machine's
 # own architecture; only the nginx stage below is built per target platform.
-FROM --platform=$BUILDPLATFORM node:20-alpine AS build
+# Node only compiles the UI; nothing of it runs in the final image. Keep the version in
+# step with .github/workflows/ci.yml.
+ARG NODE_VERSION=26
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

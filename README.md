@@ -157,6 +157,10 @@ single upstream cover the whole cluster. Pick the view in the header:
 Changes to allow/block lists, apps, users and groups are sent to the primary node by Technitium
 itself and synced from there, whichever node is selected.
 
+**Settings** saves only the fields you changed (the button shows how many). That matters on a
+secondary node: Technitium forwards every cluster-wide setting it receives there to the primary, so
+sending the whole form back would push that node's copy of all of them to the entire cluster.
+
 The **Query Log** asks each node for its own entries and merges them by time, because a query-log
 app only returns the entries of the node that answers. Older entries are loaded step by step
 ("Load older") instead of by page number. If a node cannot be reached, the entries of the others
@@ -181,7 +185,7 @@ Notes:
 
 ## Development
 
-Requires Node 20+ and a reachable Technitium server.
+Requires Node 22 or newer (CI and the image build use Node 26) and a reachable Technitium server.
 
 ```bash
 npm install
