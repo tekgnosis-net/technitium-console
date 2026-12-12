@@ -1,6 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
+import { NodeProvider } from './lib/node'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -20,10 +20,6 @@ import Lists from './pages/Lists'
 import Logs from './pages/Logs'
 import About from './pages/About'
 
-const qc = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 5_000 } },
-})
-
 function RequireAuth() {
   const { info, ready } = useAuth()
   if (!ready) return <div className="grid min-h-screen place-items-center text-mut">Loading…</div>
@@ -40,8 +36,9 @@ function GuestOnly() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={qc}>
-      <AuthProvider>
+    <AuthProvider>
+      {/* NodeProvider owns the react-query client: one cache per selected cluster node */}
+      <NodeProvider>
         <BrowserRouter>
           <Routes>
             <Route element={<GuestOnly />}>
@@ -68,7 +65,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+      </NodeProvider>
+    </AuthProvider>
   )
 }

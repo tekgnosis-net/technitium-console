@@ -2,7 +2,9 @@
 
 This project is a browser front-end for the Technitium DNS Server REST API. It stores the
 session token in the browser's `localStorage` and talks to your DNS server through a same-origin
-`/api` reverse proxy, so the token is never sent cross-origin.
+`/api` reverse proxy, so the token is never sent cross-origin. API calls are POSTs that carry the
+token in the `Authorization` header and parameters in the request body, so neither the token nor
+passwords appear in URLs or in the proxy's access log.
 
 ## Reporting a vulnerability
 
@@ -18,4 +20,7 @@ Vulnerabilities in DNS resolution, the API, or the server itself belong to the u
 
 - Always serve this UI over HTTPS (terminate TLS at your reverse proxy).
 - Restrict access (VPN, IP allow-list, or auth at the proxy) as you would for any DNS admin panel.
-- The container only needs to reach your Technitium web service set via `TECHNITIUM_UPSTREAM`.
+- The container only needs to reach your Technitium web service set via `TECHNITIUM_UPSTREAM`
+  (and `TECHNITIUM_UPSTREAM_BACKUP`, if set).
+- With an HTTPS upstream, leave `TECHNITIUM_UPSTREAM_TLS_VERIFY=on` unless the certificate is
+  self-signed and the network between console and server is trusted.

@@ -1,8 +1,27 @@
 // Thin typed client for the Technitium DNS REST API.
 // Same-origin in prod (nginx proxies /api -> Technitium); dev proxy via vite.
+//
+// Every call is a POST with the parameters in the form body and the session token in
+// the Authorization header, so credentials never appear in URLs or proxy access logs.
 
 const BASE = '/api'
 const TOKEN_KEY = 'tdns_token'
+
+// ---- cluster node targeting ----
+// '' = the node the proxy is connected to, ALL_NODES = every node, otherwise a node's domain name.
+export const ALL_NODES = 'cluster'
+let activeNode = ''
+export const setActiveNode = (n: string) => { activeNode = n }
+export const getActiveNode = () => activeNode
+// The only endpoints that understand node=cluster (an aggregate over all nodes).
+const AGGREGATE_PATHS = new Set(['/dashboard/stats/get', '/dashboard/stats/getTop'])
+/** The `node` value to send for a path: an explicit override wins over the active node. */
+export function nodeParam(path: string, active: string, override?: string): string | undefined {
+  const n = override !== undefined ? override : active
+  if (!n) return undefined
+  if (n === ALL_NODES && !AGGREGATE_PATHS.has(path)) return undefined
+  return n
+}
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || ''
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t)
@@ -12,26 +31,66 @@ export class ApiError extends Error {
   constructor(message: string, public sessionExpired = false) { super(message) }
 }
 
-async function call<T = any>(path: string, params: Record<string, string | number | boolean | undefined> = {}, withToken = true): Promise<T> {
-  const u = new URLSearchParams()
-  if (withToken) u.set('token', getToken())
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.set(k, String(v))
-  const res = await fetch(`${BASE}${path}?${u.toString()}`)
+type Params = Record<string, string | number | boolean | undefined>
+interface CallOpts { withToken?: boolean; node?: string }
+
+function send(path: string, params: Params, opts: CallOpts): Promise<Response> {
+  const body = new URLSearchParams()
+  const headers: Record<string, string> = {}
+  if (opts.withToken !== false) {
+    headers.Authorization = `Bearer ${getToken()}`
+    body.set('token', getToken()) // form field kept for servers older than 15.0, which ignore the header
+  }
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') body.set(k, String(v))
+  const node = nodeParam(path, activeNode, opts.node)
+  if (node) body.set('node', node)
+  return fetch(`${BASE}${path}`, { method: 'POST', headers, body })
+}
+
+// Turns a non-ok API body into an ApiError; an expired session also notifies the auth layer.
+function fail(json: any, fallback: string): never {
+  const expired = json?.status === 'invalid-token'
+  if (expired) window.dispatchEvent(new CustomEvent('tdns-auth-error', { detail: { sessionExpired: true } }))
+  throw new ApiError(json?.errorMessage || json?.status || fallback, expired)
+}
+
+async function call<T = any>(path: string, params: Params = {}, opts: CallOpts = {}): Promise<T> {
+  const res = await send(path, params, opts)
   let json: any
   try { json = await res.json() } catch { throw new ApiError(`Bad response (${res.status})`) }
-  if (json.status !== 'ok') {
-    const msg = json.errorMessage || json.status || 'Request failed'
-    const expired = /invalid token|session|not logged|unauthor/i.test(msg)
-    if (expired) window.dispatchEvent(new CustomEvent('tdns-auth-error', { detail: { sessionExpired: true } }))
-    throw new ApiError(msg, expired)
-  }
+  if (json.status !== 'ok') fail(json, 'Request failed')
   return json as T
 }
 
+// File endpoints return the file on success but a JSON error body (still HTTP 200) on failure.
+async function fetchFile(path: string, params: Params): Promise<Response> {
+  const res = await send(path, params, {})
+  if ((res.headers.get('content-type') || '').includes('application/json')) {
+    let json: any = null
+    try { json = await res.json() } catch { /* fall through to the generic error */ }
+    fail(json, `Download failed (${res.status})`)
+  }
+  if (!res.ok) throw new ApiError(`Download failed (${res.status})`)
+  return res
+}
+
+async function saveFile(path: string, params: Params, fallbackName: string) {
+  const res = await fetchFile(path, params)
+  const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('content-disposition') || '')
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = named ? decodeURIComponent(named[1]) : fallbackName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 // ---- auth ----
-export interface ServerInfo { version: string; dnsServerDomain: string; clusterInitialized: boolean; clusterNodes?: any[]; permissions?: any }
+export interface ServerInfo { version: string; dnsServerDomain: string; clusterInitialized: boolean; clusterDomain?: string; clusterNodes?: ClusterNode[]; permissions?: any }
 export async function login(user: string, pass: string) {
-  const r = await call<{ token: string; info: ServerInfo }>('/user/login', { user, pass, includeInfo: true }, false)
+  const r = await call<{ token: string; info: ServerInfo }>('/user/login', { user, pass, includeInfo: true }, { withToken: false })
   setToken(r.token); return r.info
 }
 export async function sessionInfo() { return call<{ info: ServerInfo }>('/user/session/get', {}).then(r => r.info).catch(() => null) }
@@ -51,8 +110,9 @@ export interface DashboardResponse {
   stats: Stats; mainChartData: ChartData; queryResponseChartData: ChartData; queryTypeChartData: ChartData
   topClients: TopItem[]; topDomains: TopItem[]; topBlockedDomains: TopItem[]
 }
-export async function getDashboard(type: StatRange, node = '') {
-  return call<{ response: DashboardResponse }>('/dashboard/stats/get', { type, node }).then(r => r.response)
+// The active node is added by call(); with "all nodes" selected this is the cluster aggregate.
+export async function getDashboard(type: StatRange) {
+  return call<{ response: DashboardResponse }>('/dashboard/stats/get', { type }).then(r => r.response)
 }
 // full top-N lists for the dashboard "More" modal
 export type TopStatsType = 'TopClients' | 'TopDomains' | 'TopBlockedDomains'
@@ -65,8 +125,14 @@ export const temporarilyDisableBlocking = (minutes: number) => call('/settings/t
 export const forceUpdateBlockLists = () => call('/settings/forceUpdateBlockLists', {})
 export const setBlockingEnabled = (enableBlocking: boolean) => call('/settings/set', { enableBlocking })
 
-// ---- query log (Query Logs Sqlite app) ----
-const QL = { name: 'Query Logs (Sqlite)', classPath: 'QueryLogsSqlite.App' }
+// ---- query log (any installed query-log app: Sqlite, PostgreSQL, MySQL, SQL Server) ----
+export interface QueryLogApp { name: string; classPath: string }
+/** The first installed app that can be queried for logs, or null when there is none. */
+export function pickQueryLogApp(apps: DnsApp[]): QueryLogApp | null {
+  for (const a of apps) for (const d of a.dnsApps || []) if (d.isQueryLogs) return { name: a.name, classPath: d.classPath }
+  return null
+}
+export const findQueryLogApp = () => getApps().then(pickQueryLogApp)
 export interface QueryLogEntry {
   rowNumber: number; timestamp: string; clientIpAddress: string; protocol: string
   responseType: string; rcode: string; qname: string; qtype: string; qclass: string; answer: string | null
@@ -75,11 +141,13 @@ export interface QueryLogPage { pageNumber: number; totalPages: number; totalEnt
 export interface QueryLogFilter {
   pageNumber?: number; entriesPerPage?: number; descendingOrder?: boolean
   clientIpAddress?: string; qname?: string; qtype?: string; responseType?: string; rcode?: string; protocol?: string
+  start?: string; end?: string
 }
-export async function getQueryLogs(f: QueryLogFilter) {
+// `node` targets one specific node ('' = the connected node), independent of the active node.
+export async function getQueryLogs(app: QueryLogApp, f: QueryLogFilter, node = '') {
   return call<{ response: QueryLogPage }>('/logs/query', {
-    ...QL, descendingOrder: true, entriesPerPage: 25, pageNumber: 1, ...f,
-  }).then(r => r.response)
+    name: app.name, classPath: app.classPath, descendingOrder: true, entriesPerPage: 25, pageNumber: 1, ...f,
+  }, { node }).then(r => r.response)
 }
 
 // ---- zones ----
@@ -109,8 +177,18 @@ export async function getSettings() { return call<{ response: any }>('/settings/
 export const saveSettings = (patch: Record<string, any>) => call('/settings/set', patch)
 
 // ---- cluster ----
-export interface ClusterNode { name: string; type: string; state: string; lastSeen: string | null }
-export async function getCluster() { return call<{ response: { clusterInitialized: boolean; clusterDomain: string; clusterNodes: ClusterNode[] } }>('/admin/cluster/state', {}).then(r => r.response) }
+export interface ClusterNode {
+  id?: number; name: string; url?: string; ipAddresses?: string[]; ipAddress?: string
+  type: string; state: string; version?: string; upSince?: string; lastSeen?: string | null
+}
+export interface ClusterState {
+  clusterInitialized: boolean; clusterDomain?: string; dnsServerDomain?: string; version?: string
+  heartbeatRefreshIntervalSeconds?: number; heartbeatRetryIntervalSeconds?: number
+  configRefreshIntervalSeconds?: number; configRetryIntervalSeconds?: number; configLastSynced?: string
+  clusterNodes?: ClusterNode[]
+}
+// Always answered by the connected node: "Self" in the result is the node behind the proxy.
+export async function getCluster() { return call<{ response: ClusterState }>('/admin/cluster/state', {}, { node: '' }).then(r => r.response) }
 
 // ---- cache browser ----
 export interface CacheRecord { name: string; type: string; ttl: string; rData: any; dnssecStatus?: string; lastUsedOn?: string }
@@ -140,7 +218,8 @@ export const setPermissions = (section: string, groupPermissions: string, userPe
 // ---- logs (diagnostic) ----
 export interface LogFile { fileName: string; size: string }
 export async function getLogFiles() { return call<{ response: { logFiles: LogFile[] } }>('/logs/list', {}).then(r => r.response.logFiles) }
-export const logDownloadUrl = (fileName: string) => `/api/logs/download?token=${getToken()}&fileName=${encodeURIComponent(fileName)}`
+export const getLogText = (fileName: string) => fetchFile('/logs/download', { fileName }).then(r => r.text())
+export const downloadLog = (fileName: string) => saveFile('/logs/download', { fileName }, `${fileName}.log`)
 export const deleteLog = (log: string) => call('/logs/delete', { log })
 
 // ---- app store / manage ----
@@ -213,18 +292,23 @@ export interface BackupFlags {
   authConfig?: boolean; clusterConfig?: boolean; webServiceSettings?: boolean; dnsSettings?: boolean; logSettings?: boolean
   zones?: boolean; allowedZones?: boolean; blockedZones?: boolean; blockLists?: boolean; apps?: boolean; scopes?: boolean; stats?: boolean; logs?: boolean
 }
-export function settingsBackupUrl(flags: BackupFlags) {
-  const u = new URLSearchParams({ token: getToken() })
-  for (const [k, v] of Object.entries(flags)) u.set(k, String(!!v))
-  return `${BASE}/settings/backup?${u.toString()}`
+export function downloadBackup(flags: BackupFlags) {
+  const params: Params = {}
+  for (const [k, v] of Object.entries(flags)) params[k] = !!v
+  return saveFile('/settings/backup', params, 'technitium-backup.zip')
 }
 export async function restoreSettings(file: File, flags: BackupFlags & { deleteExistingFiles?: boolean }) {
-  const u = new URLSearchParams({ token: getToken() })
+  // Options and node go in the query string and the token in the header: the body must hold
+  // nothing but the file, because a node-to-node proxied upload drops the file when the
+  // multipart body carries any other field.
+  const u = new URLSearchParams()
   for (const [k, v] of Object.entries(flags)) u.set(k, String(!!v))
+  const node = nodeParam('/settings/restore', activeNode)
+  if (node) u.set('node', node)
   const fd = new FormData(); fd.append('fileBackupZip', file, file.name)
-  const res = await fetch(`${BASE}/settings/restore?${u.toString()}`, { method: 'POST', body: fd })
+  const res = await fetch(`${BASE}/settings/restore?${u.toString()}`, { method: 'POST', headers: { Authorization: `Bearer ${getToken()}` }, body: fd })
   let json: any; try { json = await res.json() } catch { throw new ApiError(`Bad response (${res.status})`) }
-  if (json.status !== 'ok') throw new ApiError(json.errorMessage || json.status || 'Restore failed')
+  if (json.status !== 'ok') fail(json, 'Restore failed')
   return json.response
 }
 
@@ -233,7 +317,7 @@ export const saveScope = (p: Record<string, any>) => call('/dhcp/scopes/set', p)
 export async function getScope(name: string) { return call<{ response: any }>('/dhcp/scopes/get', { name }).then(r => r.response) }
 
 // ---- apps ----
-export interface DnsApp { name: string; version: string; dnsApps: { classPath: string; description: string }[] }
+export interface DnsApp { name: string; version: string; dnsApps: { classPath: string; description: string; isQueryLogs?: boolean }[] }
 export async function getApps() { return call<{ response: { apps: DnsApp[] } }>('/apps/list', {}).then(r => r.response.apps) }
 
 // ---- dhcp scopes ----

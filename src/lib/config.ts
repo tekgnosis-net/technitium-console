@@ -1,0 +1,41 @@
+// Runtime dials. The container writes /config.json at start from its environment
+// (see docker/40-set-upstream.sh); in dev the file is absent and the defaults apply.
+// Values are clamped here, so a bad env value can never reach the UI.
+
+export interface RuntimeConfig {
+  /** Query Log rows per "load older" step. */
+  logPageSize: number
+  /** Query Log auto-refresh interval in seconds; 0 turns it off. */
+  logRefreshSeconds: number
+  /** How often the cluster node list is refreshed, in seconds. */
+  clusterRefreshSeconds: number
+  /** Node view selected on first visit to a clustered server. */
+  defaultNode: 'cluster' | 'self'
+}
+
+export const DEFAULTS: RuntimeConfig = { logPageSize: 25, logRefreshSeconds: 15, clusterRefreshSeconds: 30, defaultNode: 'cluster' }
+
+function int(v: unknown, def: number, min: number, max: number): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  if (!Number.isFinite(n)) return def
+  return Math.min(max, Math.max(min, Math.round(n)))
+}
+
+export function parseConfig(raw: unknown): RuntimeConfig {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return {
+    logPageSize: int(r.logPageSize, DEFAULTS.logPageSize, 10, 200),
+    logRefreshSeconds: int(r.logRefreshSeconds, DEFAULTS.logRefreshSeconds, 0, 3600),
+    clusterRefreshSeconds: int(r.clusterRefreshSeconds, DEFAULTS.clusterRefreshSeconds, 5, 3600),
+    defaultNode: r.defaultNode === 'self' ? 'self' : 'cluster',
+  }
+}
+
+export let config: RuntimeConfig = DEFAULTS
+
+export async function loadConfig(): Promise<void> {
+  try {
+    const res = await fetch('/config.json', { cache: 'no-store' })
+    config = parseConfig(res.ok ? await res.json() : null)
+  } catch { config = DEFAULTS }
+}

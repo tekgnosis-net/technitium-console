@@ -38,7 +38,9 @@ Near-complete parity with the stock admin UI, plus a few quality-of-life extras:
 
 - **Dashboard** with query-volume chart, resolution breakdown, and top clients / domains / blocked,
   each with row quick-actions (show in query log, resolve, block/allow) and a "top 1000" view.
-- **Query Log** browser: searchable and filterable, with inline block/allow.
+- **Query Log** browser: searchable and filterable, with inline block/allow. Works with any
+  installed query-log app (Sqlite, PostgreSQL, MySQL, SQL Server); on a cluster it merges the logs
+  of all nodes into one newest-first view.
 - **Zones**: create/delete, record editor, per-zone **Options** (query access, zone transfer + TSIG,
   notify, dynamic updates + security policies, catalog), and the full **DNSSEC lifecycle** (sign with
   options, key states, rollover/retire, NSEC/NSEC3, DS records).
@@ -47,7 +49,10 @@ Near-complete parity with the stock admin UI, plus a few quality-of-life extras:
 - **Settings**: general, forwarders & proxy, recursion, blocking, TSIG keys, web service & TLS,
   optional protocols (DoT/DoH/DoQ), and backup & restore.
 - **Administration**: sessions, users, groups, an editable permissions matrix, API tokens, SSO (OIDC).
-- **DNS Lookup**, **Clustering** status, **logs** viewer.
+- **Clustering**: a node selector in the header switches every page between nodes, or shows all
+  nodes at once where that makes sense (dashboard, clients, blocking, query log). See
+  [Clusters](#clusters).
+- **DNS Lookup**, **logs** viewer.
 - A `Cmd/Ctrl-K` command palette, keyboard-friendly, dark, responsive.
 
 ## Quick start (Docker)
@@ -68,8 +73,11 @@ Then open `http://localhost:8080` and log in with your Technitium credentials.
 Or with Compose (see [`docker-compose.yml`](docker-compose.yml)):
 
 ```bash
-TECHNITIUM_UPSTREAM=192.168.1.5:5380 docker compose up -d
+TECHNITIUM_UPSTREAM=192.168.1.5:5380 docker compose up -d --build
 ```
+
+The Compose file builds the image locally and forwards every setting listed under
+[Configuration](#configuration); put your values in an `.env` file next to it.
 
 ### Build the image yourself
 
@@ -80,12 +88,77 @@ docker run -d -e TECHNITIUM_UPSTREAM=192.168.1.5:5380 -p 8080:80 technitium-cons
 
 ## Configuration
 
+All settings are environment variables read when the container starts. Numbers outside the allowed
+range are pulled back into it (with a line in the container log); a value that cannot be used at all
+stops the container with a message.
+
+**Upstream (the Technitium web service)**
+
+| Variable | Default | Allowed | Description |
+| --- | --- | --- | --- |
+| `TECHNITIUM_UPSTREAM` | `technitium:5380` | `host:port` | The Technitium web service that `/api` is proxied to. |
+| `TECHNITIUM_UPSTREAM_SCHEME` | `http` | `http`, `https` | Use `https` when the web service redirects HTTP to HTTPS (cluster setup turns HTTPS on). |
+| `TECHNITIUM_UPSTREAM_TLS_VERIFY` | `on` | `on`, `off` | Verify the upstream certificate against the public CA bundle. Turn `off` only for self-signed certificates on a trusted network. |
+| `TECHNITIUM_UPSTREAM_TLS_NAME` | host part of `TECHNITIUM_UPSTREAM` | hostname | Name sent as SNI and checked against the certificate. Set it when the upstream is given as an IP address. |
+| `TECHNITIUM_UPSTREAM_BACKUP` | empty (off) | `host:port` | Second cluster node, used when the first cannot be reached. |
+| `TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME` | host part of `TECHNITIUM_UPSTREAM_BACKUP` | hostname | Same as `TECHNITIUM_UPSTREAM_TLS_NAME`, for the second node. |
+| `TECHNITIUM_PROXY_READ_TIMEOUT` | `60` | 5 to 600 | Seconds to wait for an API answer. |
+| `TECHNITIUM_PROXY_CONNECT_TIMEOUT` | `5` | 1 to 60 | Seconds to wait for the connection; also how long a failover takes to kick in when a node is down. |
+| `TECHNITIUM_MAX_UPLOAD_MB` | `512` | 1 to 4096 | Largest backup zip accepted by Settings, Restore. |
+
+**User interface**
+
+| Variable | Default | Allowed | Description |
+| --- | --- | --- | --- |
+| `CONSOLE_LOG_PAGE_SIZE` | `25` | 10 to 200 | Query Log rows loaded per step. |
+| `CONSOLE_LOG_REFRESH_SECONDS` | `15` | 0 to 3600 | Query Log auto-refresh interval; `0` turns it off. |
+| `CONSOLE_CLUSTER_REFRESH_SECONDS` | `30` | 5 to 3600 | How often the node list and the Cluster page refresh. |
+| `CONSOLE_DEFAULT_NODE` | `cluster` | `cluster`, `self` | View selected on first visit to a clustered server: all nodes, or the connected node. |
+
+**Container**
+
 | Variable | Default | Description |
 | --- | --- | --- |
-| `TECHNITIUM_UPSTREAM` | `technitium:5380` | `host:port` of your Technitium DNS Server web service that `/api` is proxied to. |
+| `TZ` | `UTC` | Time zone of the container's own log lines, for example `Australia/Sydney`. Times in the UI always follow the browser. |
+| `CONSOLE_PORT` | `8080` | Host port published by the Compose file. |
 
 Put it behind your own reverse proxy for HTTPS, and restrict access the same way you would any DNS
 admin panel (VPN, IP allow-list, or auth at the proxy). See [SECURITY.md](SECURITY.md).
+
+## Clusters
+
+The console talks to **one** node; that node relays requests to the others, so a single login and a
+single upstream cover the whole cluster. Pick the view in the header:
+
+- **All nodes** shows cluster-wide dashboard, clients and blocking figures and a merged Query Log.
+  Pages that only make sense for one node (zones, cache, DHCP, settings, log files, lookup) then
+  work on the connected node, and the header says which one.
+- **A single node** points every page at that node.
+
+Changes to allow/block lists, apps, users and groups are sent to the primary node by Technitium
+itself and synced from there, whichever node is selected.
+
+The **Query Log** asks each node for its own entries and merges them by time, because a query-log
+app only returns the entries of the node that answers. Older entries are loaded step by step
+("Load older") instead of by page number. If a node cannot be reached, the entries of the others
+are shown together with a warning.
+
+Example for two nodes with HTTPS and public certificates:
+
+```bash
+TECHNITIUM_UPSTREAM=ns1.example.com:53443
+TECHNITIUM_UPSTREAM_SCHEME=https
+TECHNITIUM_UPSTREAM_BACKUP=ns2.example.com:53443
+TZ=Australia/Sydney
+```
+
+Notes:
+
+- **Failover means signing in again.** Sessions belong to one node, so when the console switches to
+  the second node the browser is sent back to the login page.
+- **Name the nodes by hostname** so their certificates can be verified. If those names are served
+  by the same DNS servers, pin them with `extra_hosts` in the Compose file; nginx resolves the
+  upstream when the container starts and will not start if the name cannot be resolved.
 
 ## Development
 
@@ -101,7 +174,9 @@ Vite proxies `/api` to `TECHNITIUM_DEV_PROXY` (default `http://localhost:5380`).
 
 ## Compatibility
 
-Built against the Technitium DNS Server v13+ REST API. Technitium evolves its API between releases;
+Built against the Technitium DNS Server REST API and tested with v15.6. Clustering needs a server
+version that has it; Settings, Restore needs v15.0 or newer (it authenticates with the
+`Authorization` header only). Technitium evolves its API between releases;
 if something looks off after a server upgrade, please open an issue with your server version.
 
 ## Known limitations

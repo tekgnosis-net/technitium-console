@@ -1,18 +1,27 @@
 # Serves the SPA and reverse-proxies /api to your Technitium DNS Server,
 # so the browser talks to the same origin (no CORS, token stays first-party).
-# ${TECHNITIUM_UPSTREAM} is substituted at container start (default technitium:5380).
+# The ${...} placeholders are filled in at container start by
+# docker/40-set-upstream.sh from the TECHNITIUM_* environment variables.
 server {
     listen 80;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
 
+    # Settings restore uploads a backup zip through the proxy.
+    client_max_body_size ${TECHNITIUM_MAX_UPLOAD_MB}m;
+
     location /api/ {
-        proxy_pass http://${TECHNITIUM_UPSTREAM};
+        proxy_pass ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM};
         proxy_set_header Host $host;
         proxy_http_version 1.1;
-        proxy_read_timeout 60s;
-        proxy_connect_timeout 5s;
+        proxy_read_timeout ${TECHNITIUM_PROXY_READ_TIMEOUT}s;
+        proxy_connect_timeout ${TECHNITIUM_PROXY_CONNECT_TIMEOUT}s;
+${NGX_PRIMARY_EXTRA}    }
+${NGX_BACKUP_LOCATION}
+    # Runtime dials for the SPA, written at container start; never cached.
+    location = /config.json {
+        add_header Cache-Control "no-store";
     }
 
     location /assets/ {

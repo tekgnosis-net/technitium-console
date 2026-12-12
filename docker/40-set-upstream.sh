@@ -1,9 +1,95 @@
 #!/bin/sh
-# Render the nginx config, substituting ONLY ${TECHNITIUM_UPSTREAM} so nginx's own
-# runtime variables ($host, $uri, ...) are left untouched.
+# Renders the nginx config and the SPA's runtime config from the environment.
+# Only the placeholders listed in the envsubst call are substituted, so nginx's
+# own runtime variables ($host, $uri, ...) are left untouched.
+# Every dial has a default; numeric dials are clamped; a value that cannot be
+# used safely stops the container with a message instead of starting half-configured.
 set -e
+
+die() { echo "technitium-console: $*" >&2; exit 1; }
+
+# clamp NAME VALUE DEFAULT MIN MAX -> prints an integer within [MIN, MAX]
+clamp() {
+  v=$2
+  case "$v" in ''|*[!0-9]*) [ -n "$v" ] && echo "technitium-console: $1='$v' is not a number, using $3" >&2; v=$3 ;; esac
+  if [ "$v" -lt "$4" ]; then echo "technitium-console: $1=$v below minimum, using $4" >&2; v=$4; fi
+  if [ "$v" -gt "$5" ]; then echo "technitium-console: $1=$v above maximum, using $5" >&2; v=$5; fi
+  echo "$v"
+}
+
+# host:port values end up inside the nginx config, so allow only address characters.
+check_addr() {
+  case "$2" in ''|*[!][A-Za-z0-9._:-]*) die "$1='$2' is not a valid host:port" ;; esac
+}
+# "host:port" -> "host" (also unwraps [v6]:port)
+host_of() { echo "$1" | sed -E 's/^\[([^]]+)\](:[0-9]+)?$/\1/; s/:[0-9]+$//'; }
+
+# ---- upstream ----
 : "${TECHNITIUM_UPSTREAM:=technitium:5380}"
-envsubst '${TECHNITIUM_UPSTREAM}' \
+: "${TECHNITIUM_UPSTREAM_SCHEME:=http}"
+: "${TECHNITIUM_UPSTREAM_TLS_VERIFY:=on}"
+: "${TECHNITIUM_UPSTREAM_BACKUP:=}"
+check_addr TECHNITIUM_UPSTREAM "$TECHNITIUM_UPSTREAM"
+case "$TECHNITIUM_UPSTREAM_SCHEME" in http|https) ;; *) die "TECHNITIUM_UPSTREAM_SCHEME must be http or https" ;; esac
+case "$TECHNITIUM_UPSTREAM_TLS_VERIFY" in on|off) ;; *) die "TECHNITIUM_UPSTREAM_TLS_VERIFY must be on or off" ;; esac
+: "${TECHNITIUM_UPSTREAM_TLS_NAME:=$(host_of "$TECHNITIUM_UPSTREAM")}"
+check_addr TECHNITIUM_UPSTREAM_TLS_NAME "$TECHNITIUM_UPSTREAM_TLS_NAME"
+
+TECHNITIUM_PROXY_READ_TIMEOUT=$(clamp TECHNITIUM_PROXY_READ_TIMEOUT "$TECHNITIUM_PROXY_READ_TIMEOUT" 60 5 600)
+TECHNITIUM_PROXY_CONNECT_TIMEOUT=$(clamp TECHNITIUM_PROXY_CONNECT_TIMEOUT "$TECHNITIUM_PROXY_CONNECT_TIMEOUT" 5 1 60)
+TECHNITIUM_MAX_UPLOAD_MB=$(clamp TECHNITIUM_MAX_UPLOAD_MB "$TECHNITIUM_MAX_UPLOAD_MB" 512 1 4096)
+
+# tls_block NAME -> the proxy_ssl_* lines for one upstream (empty for plain http)
+tls_block() {
+  [ "$TECHNITIUM_UPSTREAM_SCHEME" = https ] || return 0
+  printf '        proxy_ssl_server_name on;\n        proxy_ssl_name %s;\n' "$1"
+  if [ "$TECHNITIUM_UPSTREAM_TLS_VERIFY" = on ]; then
+    printf '        proxy_ssl_verify on;\n        proxy_ssl_verify_depth 3;\n'
+    printf '        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n'
+  fi
+}
+
+NGX_PRIMARY_EXTRA=$(tls_block "$TECHNITIUM_UPSTREAM_TLS_NAME")
+NGX_BACKUP_LOCATION=
+if [ -n "$TECHNITIUM_UPSTREAM_BACKUP" ]; then
+  check_addr TECHNITIUM_UPSTREAM_BACKUP "$TECHNITIUM_UPSTREAM_BACKUP"
+  : "${TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME:=$(host_of "$TECHNITIUM_UPSTREAM_BACKUP")}"
+  check_addr TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME "$TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME"
+  # nginx answers 502/504 itself when the first node cannot be reached; hand those to the second.
+  NGX_PRIMARY_EXTRA="${NGX_PRIMARY_EXTRA}
+        error_page 502 504 = @technitium_backup;"
+  NGX_BACKUP_LOCATION="
+    # Second cluster node, used when the first is unreachable. Sessions are per node,
+    # so after a failover the browser is asked to sign in again.
+    location @technitium_backup {
+        proxy_pass ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM_BACKUP};
+        proxy_set_header Host \$host;
+        proxy_http_version 1.1;
+        proxy_read_timeout ${TECHNITIUM_PROXY_READ_TIMEOUT}s;
+        proxy_connect_timeout ${TECHNITIUM_PROXY_CONNECT_TIMEOUT}s;
+$(tls_block "$TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME")
+    }
+"
+fi
+[ -n "$NGX_PRIMARY_EXTRA" ] && NGX_PRIMARY_EXTRA="${NGX_PRIMARY_EXTRA}
+"
+
+export TECHNITIUM_UPSTREAM TECHNITIUM_UPSTREAM_SCHEME TECHNITIUM_PROXY_READ_TIMEOUT \
+  TECHNITIUM_PROXY_CONNECT_TIMEOUT TECHNITIUM_MAX_UPLOAD_MB NGX_PRIMARY_EXTRA NGX_BACKUP_LOCATION
+envsubst '${TECHNITIUM_UPSTREAM} ${TECHNITIUM_UPSTREAM_SCHEME} ${TECHNITIUM_PROXY_READ_TIMEOUT} ${TECHNITIUM_PROXY_CONNECT_TIMEOUT} ${TECHNITIUM_MAX_UPLOAD_MB} ${NGX_PRIMARY_EXTRA} ${NGX_BACKUP_LOCATION}' \
   < /etc/nginx/technitium-console.conf.template \
   > /etc/nginx/conf.d/default.conf
-echo "technitium-console: proxying /api -> ${TECHNITIUM_UPSTREAM}"
+
+# ---- SPA runtime dials (clamped again in the browser, see src/lib/config.ts) ----
+CONSOLE_LOG_PAGE_SIZE=$(clamp CONSOLE_LOG_PAGE_SIZE "$CONSOLE_LOG_PAGE_SIZE" 25 10 200)
+CONSOLE_LOG_REFRESH_SECONDS=$(clamp CONSOLE_LOG_REFRESH_SECONDS "$CONSOLE_LOG_REFRESH_SECONDS" 15 0 3600)
+CONSOLE_CLUSTER_REFRESH_SECONDS=$(clamp CONSOLE_CLUSTER_REFRESH_SECONDS "$CONSOLE_CLUSTER_REFRESH_SECONDS" 30 5 3600)
+: "${CONSOLE_DEFAULT_NODE:=cluster}"
+case "$CONSOLE_DEFAULT_NODE" in cluster|self) ;; *) die "CONSOLE_DEFAULT_NODE must be cluster or self" ;; esac
+cat > /usr/share/nginx/html/config.json <<JSON
+{"logPageSize":${CONSOLE_LOG_PAGE_SIZE},"logRefreshSeconds":${CONSOLE_LOG_REFRESH_SECONDS},"clusterRefreshSeconds":${CONSOLE_CLUSTER_REFRESH_SECONDS},"defaultNode":"${CONSOLE_DEFAULT_NODE}"}
+JSON
+
+echo "technitium-console: proxying /api -> ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM}${TECHNITIUM_UPSTREAM_BACKUP:+ (failover: ${TECHNITIUM_UPSTREAM_BACKUP})}"
+[ "$TECHNITIUM_UPSTREAM_SCHEME" = https ] && echo "technitium-console: upstream TLS verify=${TECHNITIUM_UPSTREAM_TLS_VERIFY}, name=${TECHNITIUM_UPSTREAM_TLS_NAME}"
+exit 0

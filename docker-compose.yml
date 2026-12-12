@@ -1,13 +1,38 @@
 # Example deployment. Point TECHNITIUM_UPSTREAM at your Technitium DNS Server's
 # web service (host:port), then browse to http://localhost:8080
+#
+# Every dial below reads from the environment (or an .env file next to this one)
+# and falls back to the default shown. See "Configuration" in the README.
 services:
   technitium-console:
-    image: ghcr.io/maferick/technitium-console:latest
-    # or build locally:
-    # build: .
+    build: .
+    image: technitium-console:local
     container_name: technitium-console
     restart: unless-stopped
     environment:
-      TECHNITIUM_UPSTREAM: "192.168.1.5:5380"
+      TZ: "${TZ:-UTC}" # time zone of the container's own log lines
+      # ---- upstream (the Technitium web service) ----
+      TECHNITIUM_UPSTREAM: "${TECHNITIUM_UPSTREAM:-192.168.1.5:5380}"
+      TECHNITIUM_UPSTREAM_SCHEME: "${TECHNITIUM_UPSTREAM_SCHEME:-http}"
+      TECHNITIUM_UPSTREAM_TLS_VERIFY: "${TECHNITIUM_UPSTREAM_TLS_VERIFY:-on}"
+      TECHNITIUM_UPSTREAM_TLS_NAME: "${TECHNITIUM_UPSTREAM_TLS_NAME:-}"
+      # ---- optional second cluster node, used when the first is unreachable ----
+      TECHNITIUM_UPSTREAM_BACKUP: "${TECHNITIUM_UPSTREAM_BACKUP:-}"
+      TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME: "${TECHNITIUM_UPSTREAM_BACKUP_TLS_NAME:-}"
+      # ---- proxy limits ----
+      TECHNITIUM_PROXY_READ_TIMEOUT: "${TECHNITIUM_PROXY_READ_TIMEOUT:-60}"
+      TECHNITIUM_PROXY_CONNECT_TIMEOUT: "${TECHNITIUM_PROXY_CONNECT_TIMEOUT:-5}"
+      TECHNITIUM_MAX_UPLOAD_MB: "${TECHNITIUM_MAX_UPLOAD_MB:-512}"
+      # ---- UI dials ----
+      CONSOLE_LOG_PAGE_SIZE: "${CONSOLE_LOG_PAGE_SIZE:-25}"
+      CONSOLE_LOG_REFRESH_SECONDS: "${CONSOLE_LOG_REFRESH_SECONDS:-15}"
+      CONSOLE_CLUSTER_REFRESH_SECONDS: "${CONSOLE_CLUSTER_REFRESH_SECONDS:-30}"
+      CONSOLE_DEFAULT_NODE: "${CONSOLE_DEFAULT_NODE:-cluster}"
+    # When the upstream is named by hostname (needed for TLS verification) and those
+    # names are served by the very DNS servers this console manages, pin them here so
+    # the console still starts and works while DNS is down:
+    # extra_hosts:
+    #   - "ns1.example.com:192.168.1.5"
+    #   - "ns2.example.com:192.168.1.6"
     ports:
-      - "8080:80"
+      - "${CONSOLE_PORT:-8080}:80"

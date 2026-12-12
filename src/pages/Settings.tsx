@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Plus, Trash2, Lock, AlertTriangle, Download, Upload } from 'lucide-react'
-import { getSettings, saveSettings, settingsBackupUrl, restoreSettings, BackupFlags } from '../lib/api'
+import { getSettings, saveSettings, downloadBackup as fetchBackup, restoreSettings, BackupFlags } from '../lib/api'
 import { Card, CardHead, Spinner, Field, toast } from '../components/ui'
 
 const TABS = ['General', 'Web Service', 'Optional Protocols', 'Proxy & Forwarders', 'Recursion', 'Blocking', 'TSIG', 'Backup & Restore'] as const
@@ -66,6 +66,7 @@ export default function Settings() {
   const [restoreFile, setRestoreFile] = useState<File | null>(null)
   const [deleteExisting, setDeleteExisting] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
   useEffect(() => { if (data && !f) setF({ ...data, tsigKeys: (data.tsigKeys || []).map((k: any) => ({ ...k })) }) }, [data])
   if (isLoading || !f) return <Spinner label="Loading settings…" />
   const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }))
@@ -109,13 +110,10 @@ export default function Settings() {
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
 
-  const downloadBackup = () => {
-    const a = document.createElement('a')
-    a.href = settingsBackupUrl(backupFlags)
-    a.download = ''
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+  const downloadBackup = async () => {
+    setBackingUp(true)
+    try { await fetchBackup(backupFlags) }
+    catch (e: any) { toast(e?.message || 'Backup failed', 'err') } finally { setBackingUp(false) }
   }
 
   const doRestore = async () => {
@@ -306,7 +304,7 @@ export default function Settings() {
               <CheckRow key={it.k} label={it.label} on={!!backupFlags[it.k]} set={v => setBackupFlags(s => ({ ...s, [it.k]: v }))} />
             ))}
             <div className="pt-3">
-              <button className="btn-primary" onClick={downloadBackup}><Download size={15} /> Download backup</button>
+              <button className="btn-primary" disabled={backingUp} onClick={downloadBackup}><Download size={15} /> {backingUp ? 'Preparing…' : 'Download backup'}</button>
             </div>
           </div></Card>
           <Card><CardHead title="Restore" /><div className="space-y-1 p-5">

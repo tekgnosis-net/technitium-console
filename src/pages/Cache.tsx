@@ -4,6 +4,7 @@ import { ChevronRight, Folder, Trash2, Home, Search } from 'lucide-react'
 import { getCache, deleteCache, flushCache, CacheRecord } from '../lib/api'
 import { qtypeCls } from '../lib/format'
 import { Card, CardHead, Chip, Spinner, Empty, toast } from '../components/ui'
+import { useNode } from '../lib/node'
 
 // cache rData is camelCase
 function rdata(type: string, d: any): string {
@@ -28,6 +29,7 @@ export default function CachePage() {
   const [jump, setJump] = useState('')
   const [zf, setZf] = useState('')
   const qc = useQueryClient()
+  const { effective } = useNode()
   const { data, isLoading, isFetching } = useQuery({ queryKey: ['cache', domain], queryFn: () => getCache(domain) })
 
   const crumbs = domain ? domain.split('.').map((_, i, a) => a.slice(i).join('.')).reverse() : []
@@ -38,7 +40,7 @@ export default function CachePage() {
     catch (e: any) { toast(e?.message || 'Failed', 'err') }
   }
   const flush = async () => {
-    if (!confirm('Flush the ENTIRE DNS cache on this server?')) return
+    if (!confirm(effective ? `Flush the ENTIRE DNS cache on ${effective}? Other cluster nodes keep their own cache.` : 'Flush the ENTIRE DNS cache on this server?')) return
     try { await flushCache(); toast('Cache flushed'); setDomain(''); qc.invalidateQueries({ queryKey: ['cache'] }) }
     catch (e: any) { toast(e?.message || 'Failed', 'err') }
   }

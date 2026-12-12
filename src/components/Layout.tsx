@@ -1,8 +1,10 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, ScrollText, Search, Globe, Network, FolderTree, Database, Blocks, Shield, ListFilter, Settings as Cog, Boxes, UserCog, FileText, Info, LogOut, Server, Command,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { useNode, nodeLabel } from '../lib/node'
+import { ALL_NODES } from '../lib/api'
 import CommandPalette from './CommandPalette'
 import { Toaster } from './ui'
 
@@ -30,9 +32,15 @@ const NAV = [
   ]},
 ]
 
+// Pages that can show every node at once; all other pages talk to a single node.
+const ALL_NODE_PATHS = ['/', '/clients', '/blocking', '/logs']
+
 export default function Layout() {
   const { info, signOut } = useAuth()
+  const { clustered, nodes, node, isAll, effective, setNode } = useNode()
+  const { pathname } = useLocation()
   const nav = useNavigate()
+  const singleNodePage = isAll && !ALL_NODE_PATHS.includes(pathname)
   const doLogout = async () => { await signOut(); nav('/login') }
 
   return (
@@ -44,6 +52,23 @@ export default function Layout() {
           {info?.dnsServerDomain && <span className="ml-1 hidden font-mono text-xs text-mut sm:inline">· {info.dnsServerDomain}</span>}
         </div>
         <div className="flex items-center gap-3">
+          {clustered && (
+            <div className="flex items-center gap-2">
+              {singleNodePage && effective && (
+                <span className="hidden font-mono text-[11px] text-warn lg:inline" title="This page works on one node at a time. Pick a node to change which one.">
+                  showing {nodeLabel(effective)}
+                </span>
+              )}
+              <select aria-label="Cluster node" className="input !py-1.5 font-mono text-xs" value={node} onChange={e => setNode(e.target.value)}>
+                <option value={ALL_NODES}>All nodes</option>
+                {nodes.map(n => (
+                  <option key={n.name} value={n.name}>
+                    {nodeLabel(n.name)} · {n.type}{n.state === 'Unreachable' ? ' · unreachable' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button onClick={() => window.dispatchEvent(new Event('tdns-cmdk'))}
             className="hidden items-center gap-2 rounded-lg border border-line2 bg-surface2 px-2.5 py-1.5 text-xs text-mut transition hover:text-txt sm:flex">
             <Command size={13} /> Search <kbd className="rounded border border-line2 px-1 font-mono text-[10px]">⌘K</kbd>
@@ -71,7 +96,7 @@ export default function Layout() {
           </div>
         ))}
         <div className="mt-auto px-3 pt-2 font-mono text-[10px] text-mut">
-          {info?.clusterInitialized ? `● cluster · ${info.clusterNodes?.length ?? 0} nodes` : '○ standalone'}
+          {clustered ? `● cluster · ${nodes.length} nodes` : '○ standalone'}
         </div>
       </aside>
 

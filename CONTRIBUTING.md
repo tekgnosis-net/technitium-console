@@ -38,6 +38,7 @@ to `TECHNITIUM_DEV_PROXY` (default `http://localhost:5380`), so there's no CORS 
 Useful scripts:
 
 - `npm run typecheck` - strict TypeScript check (CI runs this; keep it green)
+- `npm test` - unit tests (Vitest) for the logic in `src/lib`; CI runs these too
 - `npm run build` - production build to `dist/`
 - `npm run preview` - serve the production build locally
 
@@ -46,6 +47,9 @@ Useful scripts:
 ```
 src/
   lib/api.ts        typed client for every Technitium REST endpoint used
+  lib/node.tsx      selected cluster node + the per-node react-query client
+  lib/logMerge.ts   merges per-node query-log pages into one stream
+  lib/config.ts     runtime dials read from /config.json (written at container start)
   lib/format.ts     wording + display helpers (humanised labels, sorting)
   components/       Layout, command palette, reusable UI kit, Zone/DNSSEC modals
   pages/            one file per screen (Dashboard, Zones, DHCP, Settings, Admin, ...)
@@ -57,12 +61,16 @@ src/
   `components/ui.tsx` (`Card`, `Field`, `Modal`, `Menu`, `toast`, ...) and the CSS component
   classes in `src/index.css` (`input`, `btn-primary`, `btn-ghost`, `card`, `chip`).
 - Match the existing style and density. New API calls go in `src/lib/api.ts`.
-- Keep `npm run typecheck` and `npm run build` passing.
+- Keep `npm run typecheck`, `npm test` and `npm run build` passing.
+- Anything tunable (page sizes, intervals, limits, toggles) is an environment variable with a
+  default and a clamp, forwarded in `docker-compose.yml` and listed in the README's Configuration
+  section. UI dials go through `docker/40-set-upstream.sh` into `/config.json` and `lib/config.ts`.
+- API calls are POSTs with parameters in the body; never put the token or a secret in a URL.
 
 ## Pull requests
 
 1. Fork, branch, commit.
-2. Run `npm run typecheck` and `npm run build`.
+2. Run `npm run typecheck`, `npm test` and `npm run build`.
 3. Open a PR describing the change. Screenshots help a lot for UI work.
 
 Small, focused PRs get merged faster. For larger changes, opening an issue or Discussion first

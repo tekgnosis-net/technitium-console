@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Download, Trash2, X } from 'lucide-react'
-import { getLogFiles, logDownloadUrl, deleteLog } from '../lib/api'
+import { getLogFiles, getLogText, downloadLog, deleteLog } from '../lib/api'
 import { Card, CardHead, Spinner, Empty, toast } from '../components/ui'
 
 export default function Logs() {
@@ -13,8 +13,8 @@ export default function Logs() {
 
   const open = async (f: string) => {
     setView(f); setText(''); setLoadingText(true)
-    try { const r = await fetch(logDownloadUrl(f)); setText(await r.text()) }
-    catch { setText('Failed to load log.') } finally { setLoadingText(false) }
+    try { setText(await getLogText(f)) }
+    catch (e: any) { setText(e?.message || 'Failed to load log.') } finally { setLoadingText(false) }
   }
   const del = async (f: string) => {
     if (!confirm(`Delete log ${f}?`)) return
@@ -35,7 +35,7 @@ export default function Logs() {
                   <FileText size={14} className="text-mut" />{f.fileName}<span className="text-mut">· {f.size}</span>
                 </button>
                 <div className="flex gap-1 opacity-0 transition group-hover:opacity-100">
-                  <a href={logDownloadUrl(f.fileName)} download className="rounded-md p-1.5 text-mut hover:bg-white/10 hover:text-white"><Download size={14} /></a>
+                  <button title="Download" onClick={() => downloadLog(f.fileName).catch((e: any) => toast(e?.message || 'Download failed', 'err'))} className="rounded-md p-1.5 text-mut hover:bg-white/10 hover:text-white"><Download size={14} /></button>
                   <button onClick={() => del(f.fileName)} className="rounded-md p-1.5 text-mut hover:bg-bad/15 hover:text-bad"><Trash2 size={14} /></button>
                 </div>
               </div>
