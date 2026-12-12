@@ -193,14 +193,16 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
   const [loaded, setLoaded] = useState<ParamMap | null>(null)
 
   // Load full detail when editing an existing scope.
-  const { data: detail, isLoading } = useQuery({
+  const { data: detail, isLoading, isFetching } = useQuery({
     queryKey: ['scope', scope?.name],
     queryFn: () => getScope(scope.name),
     enabled: editing,
+    // Always from the server, never from cache: the form is compared against this on save.
+    staleTime: 0, gcTime: 0,
   })
 
   useEffect(() => {
-    if (!detail) return
+    if (!detail || isFetching) return
     const d = detail as any
     const nf: Record<string, any> = {
       ...f,
@@ -232,7 +234,7 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
     setStaticRoutes(t.staticRoutes); setExclusions(t.exclusions); setReservedLeases(t.reservedLeases)
     setVendorInfo(t.vendorInfo); setGenericOptions(t.genericOptions)
     setLoaded(scopeParams(nf, t))
-  }, [detail])
+  }, [detail, isFetching])
 
   const set = (k: string, v: any) => setF(s => ({ ...s, [k]: v }))
 

@@ -18,11 +18,13 @@ const SectionTitle = ({ children }: { children: React.ReactNode }) =>
   <div className="mt-1 text-[11px] font-bold uppercase tracking-wider text-accent">{children}</div>
 
 export default function ZoneOptionsModal({ zone, onClose, onDone }: { zone: string; onClose: () => void; onDone: () => void }) {
-  const { data, isLoading } = useQuery({ queryKey: ['zoneOptions', zone], queryFn: () => getZoneOptions(zone) })
+  // An edit form compares against what it loaded, so it must load from the server on every
+  // open and never start from a cached answer: a stale baseline would hide a real difference.
+  const { data, isFetching, dataUpdatedAt } = useQuery({ queryKey: ['zoneOptions', zone], queryFn: () => getZoneOptions(zone), staleTime: 0, gcTime: 0 })
   return (
     <Modal open onClose={onClose} wide title={`Zone options - ${zone}`}
       footer={null as any}>
-      {isLoading || !data ? <Spinner label="Loading options..." /> : <Body o={data} onClose={onClose} onDone={onDone} />}
+      {isFetching || !data ? <Spinner label="Loading options..." /> : <Body key={dataUpdatedAt} o={data} onClose={onClose} onDone={onDone} />}
     </Modal>
   )
 }

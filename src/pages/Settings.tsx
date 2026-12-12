@@ -57,7 +57,9 @@ function CheckRow({ label, on, set }: { label: string; on: boolean; set: (v: boo
 
 export default function Settings() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['settings'], queryFn: getSettings })
+  // An edit form compares against what it loaded, so it must load from the server on every
+  // open and never start from a cached answer: a stale baseline would hide a real difference.
+  const { data, isLoading, isFetching } = useQuery({ queryKey: ['settings'], queryFn: getSettings, staleTime: 0, gcTime: 0 })
   const [tab, setTab] = useState<Tab>('General')
   const [f, setF] = useState<any>(null)
   // The settings as loaded, kept beside the form so a save can send only the differences.
@@ -69,7 +71,7 @@ export default function Settings() {
   const [deleteExisting, setDeleteExisting] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
-  useEffect(() => { if (data && !f) { setF(toForm(data)); setBase(toForm(data)) } }, [data])
+  useEffect(() => { if (data && !f && !isFetching) { setF(toForm(data)); setBase(toForm(data)) } }, [data, f, isFetching])
   if (isLoading || !f || !base) return <Spinner label="Loading settings…" />
   const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }))
 
@@ -80,7 +82,11 @@ export default function Settings() {
   const save = async () => {
     if (changeCount === 0) return
     setBusy(true)
-    try { await saveSettings(patch); toast(changeCount === 1 ? '1 setting saved' : `${changeCount} settings saved`); setF(null); setBase(null); qc.invalidateQueries({ queryKey: ['settings'] }) }
+    try {
+      await saveSettings(patch); toast(changeCount === 1 ? '1 setting saved' : `${changeCount} settings saved`)
+      // Reload first, then drop the form, so it is rebuilt from what the server now holds.
+      await qc.invalidateQueries({ queryKey: ['settings'] }); setF(null); setBase(null)
+    }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
 
@@ -98,7 +104,7 @@ export default function Settings() {
       await restoreSettings(restoreFile, { ...restoreFlags, deleteExistingFiles: deleteExisting })
       toast('Restore complete')
       toast('The server may need a moment to apply changes.')
-      qc.invalidateQueries({ queryKey: ['settings'] })
+      await qc.invalidateQueries({ queryKey: ['settings'] }); setF(null); setBase(null)
     } catch (e: any) { toast(e?.message || 'Restore failed', 'err') } finally { setRestoring(false) }
   }
 
