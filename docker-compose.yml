@@ -32,6 +32,8 @@ services:
       CONSOLE_CLUSTER_REFRESH_SECONDS: "${CONSOLE_CLUSTER_REFRESH_SECONDS:-30}"
       CONSOLE_LOG_VIEW_MAX_MB: "${CONSOLE_LOG_VIEW_MAX_MB:-2}"
       CONSOLE_DEFAULT_NODE: "${CONSOLE_DEFAULT_NODE:-cluster}"
+      # ---- only when your own reverse proxy sits in front of the console ----
+      CONSOLE_TRUSTED_PROXIES: "${CONSOLE_TRUSTED_PROXIES:-}"
     # When the upstream is named by hostname (needed for TLS verification) and those
     # names are served by the very DNS servers this console manages, pin them here so
     # the console still starts and works while DNS is down:

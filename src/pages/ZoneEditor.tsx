@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Trash2, Pencil, SlidersHorizontal, ShieldCheck } from 'lucide-react'
-import { getRecords, addRecord, deleteRecord, deleteZone, RTYPES, ZoneRecord } from '../lib/api'
+import { getRecords, addRecord, updateRecord, deleteRecord, deleteZone, RTYPES, ZoneRecord } from '../lib/api'
 import { qtypeCls } from '../lib/format'
-import { qualifyName, replaceRecord } from '../lib/records'
+import { qualifyName, recordFields, updateParams } from '../lib/records'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
 import ZoneOptionsModal from '../components/ZoneOptionsModal'
 import DnssecModal from '../components/DnssecModal'
@@ -23,7 +23,7 @@ function rdataStr(d: any): string {
   return JSON.stringify(d).replace(/[{}"]/g, '').slice(0, 80)
 }
 const EDITABLE = Object.keys(RTYPES)
-const fieldsOf = (type: string, rData: any) => Object.fromEntries((RTYPES[type] || []).map(f => [f.k, String(rData[f.k] ?? '')]))
+const fieldsOf = (type: string, rData: any) => recordFields(type, (RTYPES[type] || []).map(f => f.k), rData)
 
 export default function ZoneEditor() {
   const { zone = '' } = useParams()
@@ -115,14 +115,13 @@ function RecordModal({ zone, edit, onClose, onDone }: { zone: string; edit: Zone
     setBusy(true)
     try {
       if (edit) {
-        // The API's own update call names its "new value" parameters differently for every
-        // record type, so an edit stays remove + add, with the original put back on failure.
-        const oldName = edit.name || zone, oldFields = fieldsOf(edit.type, edit.rData)
-        await replaceRecord({
-          remove: () => deleteRecord(zone, oldName, edit.type, oldFields),
-          add: () => addRecord(zone, domain, type, newTtl, vals),
-          restore: () => addRecord(zone, oldName, edit.type, edit.ttl || 3600, oldFields),
-        })
+        // One update call: the record is never absent, and its comment, expiry and
+        // disabled state are carried over (the editor does not show them).
+        await updateRecord(zone, updateParams({
+          type: edit.type, domain: edit.name || zone, newDomain: domain, ttl: newTtl,
+          current: fieldsOf(edit.type, edit.rData), next: vals,
+          disabled: edit.disabled, comments: edit.comments, expiryTtl: edit.expiryTtl,
+        }))
       } else await addRecord(zone, domain, type, newTtl, vals)
       toast(edit ? 'Record updated' : 'Record added'); onDone()
     } catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }

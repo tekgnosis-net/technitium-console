@@ -55,8 +55,10 @@ src/
   lib/node.tsx      selected cluster node + the per-node react-query client
   lib/logMerge.ts   merges per-node query-log pages into one stream
   lib/config.ts     runtime dials read from /config.json (written at container start)
-  lib/records.ts    zone-record helpers (name qualification, safe replace)
-  lib/settings.ts   settings form <-> API parameters, and the changed-only diff
+  lib/records.ts    zone-record helpers (name qualification, update parameters)
+  lib/diff.ts       "send only what changed" for the save endpoints
+  lib/settings.ts   settings form <-> API parameters (uses its own grouped diff)
+  lib/dhcp.ts, lib/zoneOptions.ts, lib/sso.ts   the same for DHCP scopes, zone options and SSO
   lib/format.ts     wording + display helpers (humanised labels, sorting)
   components/       Layout, command palette, reusable UI kit, Zone/DNSSEC modals
   pages/            one file per screen (Dashboard, Zones, DHCP, Settings, Admin, ...)
@@ -73,6 +75,11 @@ src/
   default and a clamp, forwarded in `docker-compose.yml` and listed in the README's Configuration
   section. UI dials go through `docker/40-set-upstream.sh` into `/config.json` and `lib/config.ts`.
 - API calls are POSTs with parameters in the body; never put the token or a secret in a URL.
+- The API answers `ok` to parameter names it does not know, reads a missing parameter as "leave
+  alone" and an empty one as "clear". So check every parameter name against the
+  [server source](https://github.com/TechnitiumSoftware/DnsServer/tree/master/DnsServerCore), make
+  save forms send only what changed (`lib/diff.ts`), and add a wire-format test
+  (`lib/__tests__/calls.test.ts`) for any call whose names matter.
 
 ## Pull requests
 

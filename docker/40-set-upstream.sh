@@ -62,8 +62,13 @@ if [ -n "$TECHNITIUM_UPSTREAM_BACKUP" ]; then
     # Second cluster node, used when the first is unreachable. Sessions are per node,
     # so after a failover the browser is asked to sign in again.
     location @technitium_backup {
+        # nginx also answers 504 when the first node took the request and was merely slow.
+        # That request may already have been carried out, so it is not sent again: fail
+        # over only when no connection to the first node was ever made.
+        if (\$upstream_connect_time ~ \"[0-9]\") { return 504; }
         proxy_pass ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM_BACKUP};
         proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
         proxy_http_version 1.1;
         proxy_read_timeout ${TECHNITIUM_PROXY_READ_TIMEOUT}s;
         proxy_connect_timeout ${TECHNITIUM_PROXY_CONNECT_TIMEOUT}s;
@@ -74,9 +79,27 @@ fi
 [ -n "$NGX_PRIMARY_EXTRA" ] && NGX_PRIMARY_EXTRA="${NGX_PRIMARY_EXTRA}
 "
 
+# ---- an outer reverse proxy in front of the console (optional) ----
+# Without this, the address passed to Technitium is whoever connected to the console,
+# which is the outer proxy. Naming that proxy here makes nginx take the client address
+# from the X-Forwarded-For header it adds; the header is trusted from these addresses only.
+: "${CONSOLE_TRUSTED_PROXIES:=}"
+NGX_REAL_IP=
+if [ -n "$CONSOLE_TRUSTED_PROXIES" ]; then
+  case "$CONSOLE_TRUSTED_PROXIES" in *[!0-9A-Fa-f.:/,\ ]*) die "CONSOLE_TRUSTED_PROXIES must be a comma-separated list of IP addresses or CIDR ranges" ;; esac
+  for p in $(echo "$CONSOLE_TRUSTED_PROXIES" | tr ',' ' '); do
+    NGX_REAL_IP="${NGX_REAL_IP}    set_real_ip_from ${p};
+"
+  done
+  NGX_REAL_IP="${NGX_REAL_IP}    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+"
+  echo "technitium-console: trusting X-Forwarded-For from $CONSOLE_TRUSTED_PROXIES"
+fi
+
 export TECHNITIUM_UPSTREAM TECHNITIUM_UPSTREAM_SCHEME TECHNITIUM_PROXY_READ_TIMEOUT \
-  TECHNITIUM_PROXY_CONNECT_TIMEOUT TECHNITIUM_MAX_UPLOAD_MB NGX_PRIMARY_EXTRA NGX_BACKUP_LOCATION
-envsubst '${TECHNITIUM_UPSTREAM} ${TECHNITIUM_UPSTREAM_SCHEME} ${TECHNITIUM_PROXY_READ_TIMEOUT} ${TECHNITIUM_PROXY_CONNECT_TIMEOUT} ${TECHNITIUM_MAX_UPLOAD_MB} ${NGX_PRIMARY_EXTRA} ${NGX_BACKUP_LOCATION}' \
+  TECHNITIUM_PROXY_CONNECT_TIMEOUT TECHNITIUM_MAX_UPLOAD_MB NGX_PRIMARY_EXTRA NGX_BACKUP_LOCATION NGX_REAL_IP
+envsubst '${TECHNITIUM_UPSTREAM} ${TECHNITIUM_UPSTREAM_SCHEME} ${TECHNITIUM_PROXY_READ_TIMEOUT} ${TECHNITIUM_PROXY_CONNECT_TIMEOUT} ${TECHNITIUM_MAX_UPLOAD_MB} ${NGX_PRIMARY_EXTRA} ${NGX_BACKUP_LOCATION} ${NGX_REAL_IP}' \
   < /etc/nginx/technitium-console.conf.template \
   > /etc/nginx/conf.d/default.conf
 

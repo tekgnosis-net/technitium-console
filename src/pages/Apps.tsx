@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, Download, RefreshCw, Trash2, Settings2 } from 'lucide-react'
 import { getApps, getStoreApps, installApp, updateApp, uninstallApp, getAppConfig, setAppConfig } from '../lib/api'
@@ -54,7 +54,14 @@ export default function Apps() {
 function AppConfig({ name, onClose }: { name: string; onClose: () => void }) {
   const [cfg, setCfg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useQuery({ queryKey: ['appcfg', name], queryFn: () => getAppConfig(name).then(c => { setCfg(c || ''); return c }) })
+  const [loadErr, setLoadErr] = useState('')
+  // Fetched on every open, outside the query cache: a cached answer never ran this, which
+  // left the editor waiting forever when reopened within a few seconds.
+  useEffect(() => {
+    let live = true
+    getAppConfig(name).then(c => { if (live) setCfg(c || '') }).catch((e: any) => { if (live) setLoadErr(e?.message || 'Could not load the config.') })
+    return () => { live = false }
+  }, [name])
   const save = async () => {
     setBusy(true)
     try { await setAppConfig(name, cfg || ''); toast('Config saved'); onClose() }
@@ -63,7 +70,7 @@ function AppConfig({ name, onClose }: { name: string; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} wide title={`Configure · ${name}`}
       footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || cfg === null} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
-      {cfg === null ? <Spinner /> :
+      {loadErr ? <div className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">{loadErr}</div> : cfg === null ? <Spinner /> :
         <textarea className="input min-h-[300px] w-full font-mono !text-[12px]" value={cfg} onChange={e => setCfg(e.target.value)} spellCheck={false} />}
     </Modal>
   )

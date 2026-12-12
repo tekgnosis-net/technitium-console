@@ -28,6 +28,8 @@ export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t)
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
 
 export class ApiError extends Error {
+  /** The account has two-factor authentication on and the request carried no (valid) code. */
+  twoFactorRequired = false
   constructor(message: string, public sessionExpired = false) { super(message) }
 }
 
@@ -51,7 +53,9 @@ function send(path: string, params: Params, opts: CallOpts): Promise<Response> {
 function fail(json: any, fallback: string): never {
   const expired = json?.status === 'invalid-token'
   if (expired) window.dispatchEvent(new CustomEvent('tdns-auth-error', { detail: { sessionExpired: true } }))
-  throw new ApiError(json?.errorMessage || json?.status || fallback, expired)
+  const err = new ApiError(json?.errorMessage || json?.status || fallback, expired)
+  err.twoFactorRequired = json?.status === '2fa-required'
+  throw err
 }
 
 async function call<T = any>(path: string, params: Params = {}, opts: CallOpts = {}): Promise<T> {
@@ -89,11 +93,26 @@ async function saveFile(path: string, params: Params, fallbackName: string) {
 
 // ---- auth ----
 export interface ServerInfo { version: string; dnsServerDomain: string; clusterInitialized: boolean; clusterDomain?: string; clusterNodes?: ClusterNode[]; permissions?: any }
-export async function login(user: string, pass: string) {
-  const r = await call<{ token: string; info: ServerInfo }>('/user/login', { user, pass, includeInfo: true }, { withToken: false })
-  setToken(r.token); return r.info
+export interface Session0 { username: string; info: ServerInfo }
+/** `totp` is the 6-digit code, needed when the account has two-factor authentication on. */
+export async function login(user: string, pass: string, totp?: string): Promise<Session0> {
+  const r = await call<{ token: string; username: string; info: ServerInfo }>('/user/login', { user, pass, totp, includeInfo: true }, { withToken: false })
+  setToken(r.token); return { username: r.username || user, info: r.info }
 }
-export async function sessionInfo() { return call<{ info: ServerInfo }>('/user/session/get', {}).then(r => r.info).catch(() => null) }
+/**
+ * The stored session, or null when the server says it is no longer valid.
+ * Any other failure (server unreachable, bad gateway) is thrown: it says nothing about
+ * the session, so the caller must not sign the user out over it.
+ */
+export async function sessionInfo(): Promise<Session0 | null> {
+  try {
+    const r = await call<{ username: string; info: ServerInfo }>('/user/session/get', {})
+    return { username: r.username, info: r.info }
+  } catch (e) {
+    if (e instanceof ApiError && e.sessionExpired) return null
+    throw e
+  }
+}
 export async function logout() { try { await call('/user/logout', {}) } finally { clearToken() } }
 
 // ---- dashboard ----
@@ -232,7 +251,7 @@ export const installApp = (name: string, url: string) => call('/apps/downloadAnd
 export const updateApp = (name: string, url: string) => call('/apps/downloadAndUpdate', { name, url })
 export const uninstallApp = (name: string) => call('/apps/uninstall', { name })
 export async function getAppConfig(name: string) { return call<{ response: { config: string } }>('/apps/config/get', { name }).then(r => r.response.config) }
-export const setAppConfig = (name: string, config: string) => call('/apps/config/set', { name, config })
+export const setAppConfig = (name: string, config: string) => call('/apps/config/set', { name, config }, { keepEmpty: true })
 
 // ---- dnssec lifecycle ----
 // Sign accepts an options object so the UI can offer algorithm/curve/nxProof/TTL/rollover.
@@ -281,13 +300,16 @@ export interface ZoneOptions {
 export async function getZoneOptions(zone: string) {
   return call<{ response: ZoneOptions }>('/zones/options/get', { zone, includeAvailableTsigKeyNames: true, includeAvailableCatalogZoneNames: true }).then(r => r.response)
 }
-export const setZoneOptions = (zone: string, patch: Record<string, any>) => call('/zones/options/set', { zone, ...patch })
+/** Saves exactly the given options (see lib/zoneOptions.ts); an empty catalog removes the zone from its catalog. */
+export const setZoneOptions = (zone: string, patch: Record<string, any>) => call('/zones/options/set', { zone, ...patch }, { keepEmpty: true })
 
 // ---- API tokens (user-scoped, non-expiring) ----
 export interface CreatedToken { username: string; tokenName: string; token: string }
-// Uses the current session token; the returned token is shown once and cannot be retrieved again.
-export async function createApiToken(tokenName: string) {
-  return call<CreatedToken>('/user/createToken', { tokenName })
+// Creates a token for `user` under the current (administrator) session; the returned token
+// is shown once and cannot be retrieved again. (/user/createToken is a different call: it
+// signs in with a username and password.)
+export async function createApiToken(user: string, tokenName: string) {
+  return call<{ response: CreatedToken }>('/admin/sessions/createToken', { user, tokenName }).then(r => r.response)
 }
 
 // ---- settings backup / restore ----
@@ -316,7 +338,8 @@ export async function restoreSettings(file: File, flags: BackupFlags & { deleteE
 }
 
 // ---- dhcp scope create/edit (core fields) ----
-export const saveScope = (p: Record<string, any>) => call('/dhcp/scopes/set', p)
+/** Saves exactly the given scope options (see lib/dhcp.ts); an empty value clears that option. */
+export const saveScope = (p: Record<string, any>) => call('/dhcp/scopes/set', p, { keepEmpty: true })
 export async function getScope(name: string) { return call<{ response: any }>('/dhcp/scopes/get', { name }).then(r => r.response) }
 
 // ---- apps ----
@@ -339,7 +362,7 @@ export const deleteBlocked = (domain: string) => call('/blocked/delete', { domai
 export const createZone = (zone: string, type = 'Primary') => call('/zones/create', { zone, type })
 export const deleteZone = (zone: string) => call('/zones/delete', { zone })
 export const setZoneEnabled = (zone: string, on: boolean) => call(on ? '/zones/enable' : '/zones/disable', { zone })
-export interface ZoneRecord { name: string; type: string; ttl: number; disabled: boolean; rData: any }
+export interface ZoneRecord { name: string; type: string; ttl: number; disabled: boolean; comments?: string | null; expiryTtl?: number; rData: any }
 export async function getRecords(zone: string) {
   return call<{ response: { records: ZoneRecord[] } }>('/zones/records/get', { domain: zone, zone, listZone: true }).then(r => r.response.records)
 }
@@ -359,17 +382,22 @@ export const addRecord = (zone: string, domain: string, type: string, ttl: numbe
   call('/zones/records/add', { zone, domain, type, ttl, ...fields })
 export const deleteRecord = (zone: string, domain: string, type: string, fields: Record<string, string>) =>
   call('/zones/records/delete', { zone, domain, type, ...fields })
+/** One atomic change of an existing record; build `params` with updateParams() in lib/records.ts. */
+export const updateRecord = (zone: string, params: Record<string, string | number | boolean>) =>
+  call('/zones/records/update', { zone, ...params })
 
 // ---- dhcp scope ops ----
 export const setScopeEnabled = (name: string, on: boolean) => call(on ? '/dhcp/scopes/enable' : '/dhcp/scopes/disable', { name })
 export const deleteScope = (name: string) => call('/dhcp/scopes/delete', { name })
-export const addReservedLease = (scope: string, hardwareAddress: string, ipAddress: string, comment = '') => call('/dhcp/scopes/addReservedLease', { name: scope, hardwareAddress, ipAddress, comment })
+export const addReservedLease = (scope: string, hardwareAddress: string, ipAddress: string, hostName = '', comments = '') =>
+  call('/dhcp/scopes/addReservedLease', { name: scope, hardwareAddress, ipAddress, hostName, comments })
 export const removeReservedLease = (scope: string, hardwareAddress: string) => call('/dhcp/scopes/removeReservedLease', { name: scope, hardwareAddress })
 
 // ---- users / groups CRUD ----
 export const createUser = (user: string, displayName: string, pass: string) => call('/admin/users/create', { user, displayName, pass })
 export const setUserDisabled = (user: string, disabled: boolean) => call('/admin/users/set', { user, disabled })
-export const setUserPassword = (user: string, newPassword: string) => call('/admin/users/set', { user, newPassword })
+// The parameter is `newPass`; the server ignores names it does not know and still answers ok.
+export const setUserPassword = (user: string, newPassword: string) => call('/admin/users/set', { user, newPass: newPassword })
 export const deleteUser = (user: string) => call('/admin/users/delete', { user })
 export const createGroup = (group: string, description = '') => call('/admin/groups/create', { group, description })
 export const deleteGroup = (group: string) => call('/admin/groups/delete', { group })

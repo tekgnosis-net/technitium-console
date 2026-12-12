@@ -4,6 +4,8 @@ import { Power, Trash2, Plus, Pin, PinOff, Pencil } from 'lucide-react'
 import { getLeases, getScopes, setScopeEnabled, deleteScope, addReservedLease, removeReservedLease, saveScope, getScope } from '../lib/api'
 import { relTime, timeAbs } from '../lib/format'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
+import { scopeParams, changedScopeParams, newScopeParams, StaticRoute, Exclusion, Reserved, VendorInfo, GenericOption } from '../lib/dhcp'
+import type { ParamMap } from '../lib/diff'
 
 const ipKey = (ip: string) => ip.split('.').map(n => n.padStart(3, '0')).join('.')
 
@@ -162,17 +164,6 @@ function RowEditor<T extends Record<string, string>>({ label, rows, cols, blank,
 // ---- serialization helpers ----
 // comma-list string -> array of trimmed non-empty values (used to seed inputs from getScope)
 const fromList = (v: any): string => Array.isArray(v) ? v.join(', ') : (v ?? '')
-// input string -> joined comma list of trimmed non-empty values
-const toList = (v: string): string => v.split(',').map(s => s.trim()).filter(Boolean).join(',')
-// flatten table rows: all cell values in column order joined with "|"; empty -> '' (param omitted by caller)
-const toPipe = <T extends Record<string, string>>(rows: T[], cols: (keyof T)[]): string =>
-  rows.flatMap(r => cols.map(c => (r[c] ?? '').trim())).join('|')
-
-type StaticRoute = { destination: string; subnetMask: string; router: string }
-type Exclusion = { startingAddress: string; endingAddress: string }
-type Reserved = { hostName: string; hardwareAddress: string; address: string; comments: string }
-type VendorInfo = { identifier: string; information: string }
-type GenericOption = { code: string; value: string }
 
 function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: () => void; onDone: () => void }) {
   const editing = !!scope
@@ -198,6 +189,8 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
   const [reservedLeases, setReservedLeases] = useState<Reserved[]>([])
   const [vendorInfo, setVendorInfo] = useState<VendorInfo[]>([])
   const [genericOptions, setGenericOptions] = useState<GenericOption[]>([])
+  // The scope's options as loaded, as API parameters, to compare against on save.
+  const [loaded, setLoaded] = useState<ParamMap | null>(null)
 
   // Load full detail when editing an existing scope.
   const { data: detail, isLoading } = useQuery({
@@ -209,9 +202,9 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
   useEffect(() => {
     if (!detail) return
     const d = detail as any
-    setF(s => ({
-      ...s,
-      name: d.name ?? s.name, newName: '',
+    const nf: Record<string, any> = {
+      ...f,
+      name: d.name ?? f.name, newName: '',
       startingAddress: d.startingAddress ?? '', endingAddress: d.endingAddress ?? '',
       subnetMask: d.subnetMask ?? '255.255.255.0',
       leaseTimeDays: String(d.leaseTimeDays ?? 0), leaseTimeHours: String(d.leaseTimeHours ?? 0),
@@ -227,12 +220,18 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
       allowOnlyReservedLeases: !!d.allowOnlyReservedLeases,
       blockLocallyAdministeredMacAddresses: !!d.blockLocallyAdministeredMacAddresses,
       ignoreClientIdentifierOption: !!d.ignoreClientIdentifierOption,
-    }))
-    setStaticRoutes((d.staticRoutes || []).map((r: any) => ({ destination: r.destination ?? '', subnetMask: r.subnetMask ?? '', router: r.router ?? '' })))
-    setExclusions((d.exclusions || []).map((r: any) => ({ startingAddress: r.startingAddress ?? '', endingAddress: r.endingAddress ?? '' })))
-    setReservedLeases((d.reservedLeases || []).map((r: any) => ({ hostName: r.hostName ?? '', hardwareAddress: r.hardwareAddress ?? '', address: r.address ?? '', comments: r.comments ?? '' })))
-    setVendorInfo((d.vendorInfo || []).map((r: any) => ({ identifier: r.identifier ?? '', information: r.information ?? '' })))
-    setGenericOptions((d.genericOptions || []).map((r: any) => ({ code: String(r.code ?? ''), value: r.value ?? '' })))
+    }
+    const t = {
+      staticRoutes: (d.staticRoutes || []).map((r: any) => ({ destination: r.destination ?? '', subnetMask: r.subnetMask ?? '', router: r.router ?? '' })) as StaticRoute[],
+      exclusions: (d.exclusions || []).map((r: any) => ({ startingAddress: r.startingAddress ?? '', endingAddress: r.endingAddress ?? '' })) as Exclusion[],
+      reservedLeases: (d.reservedLeases || []).map((r: any) => ({ hostName: r.hostName ?? '', hardwareAddress: r.hardwareAddress ?? '', address: r.address ?? '', comments: r.comments ?? '' })) as Reserved[],
+      vendorInfo: (d.vendorInfo || []).map((r: any) => ({ identifier: r.identifier ?? '', information: r.information ?? '' })) as VendorInfo[],
+      genericOptions: (d.genericOptions || []).map((r: any) => ({ code: String(r.code ?? ''), value: r.value ?? '' })) as GenericOption[],
+    }
+    setF(nf)
+    setStaticRoutes(t.staticRoutes); setExclusions(t.exclusions); setReservedLeases(t.reservedLeases)
+    setVendorInfo(t.vendorInfo); setGenericOptions(t.genericOptions)
+    setLoaded(scopeParams(nf, t))
   }, [detail])
 
   const set = (k: string, v: any) => setF(s => ({ ...s, [k]: v }))
@@ -241,47 +240,20 @@ function ScopeModal({ scope, onClose, onDone }: { scope: any | null; onClose: ()
     if (!f.name || !f.startingAddress || !f.endingAddress || !f.subnetMask) {
       toast('Name, pool range and subnet mask are required', 'err'); return
     }
-    setBusy(true)
-    // Build the flat param object. Comma lists are normalized; pipe tables flattened.
-    const p: Record<string, any> = {
-      name: f.name,
-      startingAddress: f.startingAddress, endingAddress: f.endingAddress, subnetMask: f.subnetMask,
-      leaseTimeDays: f.leaseTimeDays, leaseTimeHours: f.leaseTimeHours, leaseTimeMinutes: f.leaseTimeMinutes,
-      offerDelayTime: f.offerDelayTime,
-      pingCheckEnabled: f.pingCheckEnabled, pingCheckTimeout: f.pingCheckTimeout, pingCheckRetries: f.pingCheckRetries,
-      domainName: f.domainName, domainSearchList: toList(f.domainSearchList),
-      dnsUpdates: f.dnsUpdates, dnsOverwriteForDynamicLease: f.dnsOverwriteForDynamicLease, dnsTtl: f.dnsTtl,
-      useThisDnsServer: f.useThisDnsServer,
-      dnsServers: f.useThisDnsServer ? '' : toList(f.dnsServers),
-      routerAddress: f.routerAddress, winsServers: toList(f.winsServers),
-      ntpServers: toList(f.ntpServers), ntpServerDomainNames: toList(f.ntpServerDomainNames),
-      serverAddress: f.serverAddress, serverHostName: f.serverHostName, bootFileName: f.bootFileName,
-      capwapAcIpAddresses: toList(f.capwapAcIpAddresses), tftpServerAddresses: toList(f.tftpServerAddresses),
-      allowOnlyReservedLeases: f.allowOnlyReservedLeases,
-      blockLocallyAdministeredMacAddresses: f.blockLocallyAdministeredMacAddresses,
-      ignoreClientIdentifierOption: f.ignoreClientIdentifierOption,
-    }
+    // A new scope sends every option that has a value. An existing one sends only what was
+    // edited, and an emptied option is sent empty, which is how the server clears it.
+    const now = scopeParams(f, { staticRoutes, exclusions, reservedLeases, vendorInfo, genericOptions })
+    const p: Record<string, any> = { name: f.name, ...(editing && loaded ? changedScopeParams(loaded, now) : newScopeParams(now)) }
     if (editing && f.newName.trim() && f.newName.trim() !== f.name) p.newName = f.newName.trim()
-
-    // Pipe tables: only send when at least one row exists (omit empty so we never clear them blindly).
-    const sr = toPipe(staticRoutes.filter(r => r.destination || r.subnetMask || r.router), ['destination', 'subnetMask', 'router'])
-    if (sr) p.staticRoutes = sr
-    const ex = toPipe(exclusions.filter(r => r.startingAddress || r.endingAddress), ['startingAddress', 'endingAddress'])
-    if (ex) p.exclusions = ex
-    const rl = toPipe(reservedLeases.filter(r => r.hardwareAddress || r.address), ['hostName', 'hardwareAddress', 'address', 'comments'])
-    if (rl) p.reservedLeases = rl
-    const vi = toPipe(vendorInfo.filter(r => r.identifier || r.information), ['identifier', 'information'])
-    if (vi) p.vendorInfo = vi
-    const go = toPipe(genericOptions.filter(r => r.code || r.value), ['code', 'value'])
-    if (go) p.genericOptions = go
-
+    if (editing && Object.keys(p).length === 1) { toast('Nothing was changed'); onClose(); return }
+    setBusy(true)
     try { await saveScope(p); toast(editing ? 'Scope updated' : 'Scope created'); onDone() }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
 
   return (
     <Modal open onClose={onClose} wide title={editing ? `Edit scope · ${scope.name}` : 'New scope'}
-      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Saving…' : editing ? 'Save' : 'Create'}</button></>}>
+      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || (editing && !loaded)} onClick={submit}>{busy ? 'Saving…' : editing ? 'Save' : 'Create'}</button></>}>
       {editing && isLoading ? <Spinner /> : (
         <div className="grid gap-3.5 sm:grid-cols-2">
           <SectionHead>Basics</SectionHead>
@@ -361,7 +333,7 @@ function AddReservation({ scope, onClose, onDone }: { scope: string; onClose: ()
   const [mac, setMac] = useState(''); const [ip, setIp] = useState(''); const [c, setC] = useState(''); const [busy, setBusy] = useState(false)
   const submit = async () => {
     if (!mac || !ip) return; setBusy(true)
-    try { await addReservedLease(scope, mac.trim(), ip.trim(), c.trim()); toast('Reservation added'); onDone() }
+    try { await addReservedLease(scope, mac.trim(), ip.trim(), '', c.trim()); toast('Reservation added'); onDone() }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
   return (

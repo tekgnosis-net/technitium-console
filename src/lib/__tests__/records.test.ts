@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { qualifyName, replaceRecord } from '../records'
+import { describe, it, expect } from 'vitest'
+import { qualifyName, recordFields, updateParams } from '../records'
 
 describe('qualifyName', () => {
   it('maps @ and empty to the zone apex', () => {
@@ -20,29 +20,40 @@ describe('qualifyName', () => {
   })
 })
 
-describe('replaceRecord', () => {
-  const ok = () => vi.fn().mockResolvedValue(undefined)
-  const bad = (m: string) => vi.fn().mockRejectedValue(new Error(m))
+describe('recordFields', () => {
+  it('reads the editable fields as strings, keeping zeros', () => {
+    expect(recordFields('MX', ['preference', 'exchange'], { preference: 0, exchange: 'mx.example.com' })).toEqual({ preference: '0', exchange: 'mx.example.com' })
+  })
+  it('marks a TXT record stored as several character strings', () => {
+    expect(recordFields('TXT', ['text'], { text: 'v=DKIM1; p=abc', splitText: true })).toEqual({ text: 'v=DKIM1; p=abc', splitText: 'true' })
+    expect(recordFields('TXT', ['text'], { text: 'hello', splitText: false })).toEqual({ text: 'hello' })
+  })
+})
 
-  it('removes then adds, and does not restore on success', async () => {
-    const ops = { remove: ok(), add: ok(), restore: ok() }
-    await replaceRecord(ops)
-    expect(ops.remove).toHaveBeenCalledOnce()
-    expect(ops.add).toHaveBeenCalledOnce()
-    expect(ops.restore).not.toHaveBeenCalled()
+describe('updateParams', () => {
+  const base = { type: 'A', domain: 'www.example.com', newDomain: 'www.example.com', ttl: 300, current: { ipAddress: '10.0.0.1' }, next: { ipAddress: '10.0.0.2' } }
+  it('sends the current value and the new one under its own name', () => {
+    expect(updateParams(base)).toEqual({ domain: 'www.example.com', type: 'A', ttl: 300, disable: false, ipAddress: '10.0.0.1', newIpAddress: '10.0.0.2' })
   })
-  it('does not add when the remove fails', async () => {
-    const ops = { remove: bad('no such record'), add: ok(), restore: ok() }
-    await expect(replaceRecord(ops)).rejects.toThrow('no such record')
-    expect(ops.add).not.toHaveBeenCalled()
+  it('renames only when the name changed', () => {
+    expect(updateParams({ ...base, newDomain: 'web.example.com' }).newDomain).toBe('web.example.com')
+    expect('newDomain' in updateParams(base)).toBe(false)
   })
-  it('restores the original when the add is refused', async () => {
-    const ops = { remove: ok(), add: bad('invalid IP'), restore: ok() }
-    await expect(replaceRecord(ops)).rejects.toThrow(/invalid IP.*original record was restored/)
-    expect(ops.restore).toHaveBeenCalledOnce()
+  it('keeps a disabled record disabled, with its comment and expiry', () => {
+    const p = updateParams({ ...base, disabled: true, comments: 'printer', expiryTtl: 86400 })
+    expect([p.disable, p.comments, p.expiryTtl]).toEqual([true, 'printer', 86400])
   })
-  it('says so when the restore fails too', async () => {
-    const ops = { remove: ok(), add: bad('invalid IP'), restore: bad('timeout') }
-    await expect(replaceRecord(ops)).rejects.toThrow(/could not be restored \(timeout\)/)
+  it('maps multi-field records', () => {
+    const p = updateParams({ type: 'MX', domain: 'example.com', newDomain: 'example.com', ttl: 3600, current: { preference: '10', exchange: 'a.example.com' }, next: { preference: '20', exchange: 'b.example.com' } })
+    expect(p).toMatchObject({ preference: '10', exchange: 'a.example.com', newPreference: '20', newExchange: 'b.example.com' })
+  })
+  it('carries the split flag of a long TXT record', () => {
+    const p = updateParams({ type: 'TXT', domain: 'k._domainkey.example.com', newDomain: 'k._domainkey.example.com', ttl: 3600, current: { text: 'old', splitText: 'true' }, next: { text: 'new', splitText: 'true' } })
+    expect(p).toMatchObject({ text: 'old', splitText: 'true', newText: 'new', newSplitText: 'true' })
+  })
+  it('sends a CNAME as its single new value', () => {
+    const p = updateParams({ type: 'CNAME', domain: 'www.example.com', newDomain: 'www.example.com', ttl: 300, current: { cname: 'a.example.net' }, next: { cname: 'b.example.net' } })
+    expect(p.cname).toBe('b.example.net')
+    expect('newCname' in p).toBe(false)
   })
 })

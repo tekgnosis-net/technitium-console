@@ -9,12 +9,18 @@ export default function Login() {
   const [user, setUser] = useState('admin')
   const [pass, setPass] = useState('')
   const [err, setErr] = useState('')
+  // Shown once the server says the account has two-factor authentication on.
+  const [needCode, setNeedCode] = useState(false)
+  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true)
-    try { await signIn(user, pass); nav('/') }
-    catch (e: any) { setErr(e?.message || 'Login failed') }
+    try { await signIn(user, pass, needCode ? code.trim() : undefined); nav('/') }
+    catch (e: any) {
+      if (e?.twoFactorRequired && !needCode) setNeedCode(true)
+      else setErr(e?.twoFactorRequired ? 'Enter the current code from your authenticator app.' : e?.message || 'Login failed')
+    }
     finally { setBusy(false) }
   }
 
@@ -39,6 +45,13 @@ export default function Login() {
             <label className="mb-1.5 block text-xs font-semibold text-dim">Password</label>
             <input className="input w-full" type="password" value={pass} onChange={e => setPass(e.target.value)} />
           </div>
+          {needCode && (
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-dim">Authenticator code</label>
+              <input className="input w-full font-mono tracking-widest" inputMode="numeric" autoComplete="one-time-code" maxLength={8}
+                placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} autoFocus />
+            </div>
+          )}
           {err && <div className="rounded-lg border border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">{err}</div>}
           <button className="btn-primary w-full justify-center" disabled={busy}>
             {busy ? 'Signing in…' : <><LogIn size={15} /> Sign in</>}

@@ -53,6 +53,7 @@ Near-complete parity with the stock admin UI, plus a few quality-of-life extras:
   nodes at once where that makes sense (dashboard, clients, blocking, query log). See
   [Clusters](#clusters).
 - **DNS Lookup**, **logs** viewer.
+- Sign-in with two-factor authentication (the code is asked for when the account needs it).
 - A `Cmd/Ctrl-K` command palette, keyboard-friendly, dark, responsive (the menu folds behind a
   button on small screens).
 
@@ -139,10 +140,23 @@ stops the container with a message.
 | `TZ` | `UTC` | Time zone of the container's own log lines, for example `Australia/Sydney`. Times in the UI always follow the browser. |
 | `CONSOLE_PORT` | `8080` | Host port published by the Compose file. |
 | `CONSOLE_BIND` | `0.0.0.0` | Host address the Compose file publishes that port on; `127.0.0.1` keeps it local to the host, for use behind a reverse proxy. |
+| `CONSOLE_TRUSTED_PROXIES` | empty | Comma-separated IP addresses or CIDR ranges of your own reverse proxy in front of the console. Only then is its `X-Forwarded-For` header believed; see [Who Technitium sees](#who-technitium-sees). |
 | `CONSOLE_IMAGE` | `ghcr.io/tekgnosis-net/technitium-console:latest` | Image the Compose file runs; see [Published images](#published-images). |
 
 Put it behind your own reverse proxy for HTTPS, and restrict access the same way you would any DNS
 admin panel (VPN, IP allow-list, or auth at the proxy). See [SECURITY.md](SECURITY.md).
+
+### Who Technitium sees
+
+The console passes the address of whoever is using it to Technitium in the `X-Real-IP` header, so
+the login lockout, the session list and the audit log show people and not the console. Technitium
+only believes that header from addresses you name, so on **each** server add the console's address
+under *Settings, Web Service, Reverse proxy addresses* (the real-IP header name stays `X-Real-IP`).
+Until you do, Technitium sees every user as the console's own address, and a few wrong passwords
+from one person lock everyone out.
+
+If the console itself sits behind your reverse proxy, also set `CONSOLE_TRUSTED_PROXIES` to that
+proxy's address, or the address passed on will be the proxy's.
 
 ## Clusters
 
@@ -177,6 +191,9 @@ TZ=Australia/Sydney
 
 Notes:
 
+- **Failover happens only when the first node cannot be reached.** A request the first node accepted
+  but answered too slowly is not sent again to the second node, since it may already have been
+  carried out; it fails with a timeout instead (`TECHNITIUM_PROXY_READ_TIMEOUT`).
 - **Failover means signing in again.** Sessions belong to one node, so when the console switches to
   the second node the browser is sent back to the login page.
 - **Name the nodes by hostname** so their certificates can be verified. If those names are served

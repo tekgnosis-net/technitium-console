@@ -24,3 +24,8 @@ Vulnerabilities in DNS resolution, the API, or the server itself belong to the u
   (and `TECHNITIUM_UPSTREAM_BACKUP`, if set).
 - With an HTTPS upstream, leave `TECHNITIUM_UPSTREAM_TLS_VERIFY=on` unless the certificate is
   self-signed and the network between console and server is trusted.
+- Add the console's address to Technitium's *Reverse proxy addresses* (Settings, Web Service) so
+  the login lockout and audit log see the real client address, which the console sends as
+  `X-Real-IP`. The console overwrites that header; a value supplied by the browser is never passed on.
+- Set `CONSOLE_TRUSTED_PROXIES` only to reverse proxies you run: `X-Forwarded-For` from those
+  addresses is believed as the client address.

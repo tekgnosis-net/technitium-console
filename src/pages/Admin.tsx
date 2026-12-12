@@ -8,6 +8,8 @@ import {
 } from '../lib/api'
 import { relTime, timeAbs } from '../lib/format'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
+import { changedSso } from '../lib/sso'
+import { useAuth } from '../lib/auth'
 
 const TABS = ['Sessions', 'Users', 'Groups', 'Permissions', 'Single Sign-On'] as const
 type Tab = typeof TABS[number]
@@ -40,22 +42,21 @@ function Sso() {
   if (isLoading) return <Spinner />
   const cur = f || data || {}
   const set = (k: string, v: any) => setF({ ...cur, [k]: v })
+  // Only edited fields are sent: every changed SSO field restarts the web service.
+  const patch = changedSso(data || {}, cur)
+  const dirty = Object.keys(patch).length > 0
   const save = async () => {
+    if (!dirty) return
     setBusy(true)
     try {
-      await setSso({
-        ssoEnabled: !!cur.ssoEnabled, ssoAuthority: cur.ssoAuthority || '', ssoClientId: cur.ssoClientId || '',
-        ssoClientSecret: cur.ssoClientSecret || '', ssoMetadataAddress: cur.ssoMetadataAddress || '',
-        ssoScopes: Array.isArray(cur.ssoScopes) ? cur.ssoScopes.join(',') : (cur.ssoScopes || 'openid,profile,email'),
-        ssoAllowSignup: !!cur.ssoAllowSignup,
-      })
+      await setSso(patch)
       toast('SSO settings saved'); setF(null); qc.invalidateQueries({ queryKey: ['sso'] })
     } catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
   const scopes = Array.isArray(cur.ssoScopes) ? cur.ssoScopes.join(', ') : (cur.ssoScopes || '')
   return (
     <Card>
-      <CardHead title="OpenID Connect (SSO)" right={<button className="btn-primary !py-1.5 text-xs" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>} />
+      <CardHead title="OpenID Connect (SSO)" right={<button className="btn-primary !py-1.5 text-xs" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving…' : dirty ? 'Save' : 'No changes'}</button>} />
       <div className="space-y-3.5 p-5">
         <div className="flex items-center justify-between py-1"><span className="text-sm text-dim">Enable SSO</span>
           <button onClick={() => set('ssoEnabled', !cur.ssoEnabled)} className={`relative h-6 w-11 rounded-full transition ${cur.ssoEnabled ? 'bg-accent' : 'bg-surface3'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${cur.ssoEnabled ? 'left-[22px]' : 'left-0.5'}`} /></button>
@@ -117,11 +118,12 @@ function NewApiToken({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [token, setToken] = useState<string | null>(null)
+  const { username } = useAuth()
   const submit = async () => {
     const n = name.trim()
     if (!n || busy) return
     setBusy(true)
-    try { const r = await createApiToken(n); setToken(r.token) }
+    try { const r = await createApiToken(username, n); setToken(r.token) }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
   const copy = async () => {
