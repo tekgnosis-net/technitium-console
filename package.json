@@ -5,10 +5,10 @@
   "type": "module",
   "description": "A modern, fast web UI for Technitium DNS Server, built on its REST API.",
   "license": "MIT",
-  "homepage": "https://github.com/maferick/technitium-console",
+  "homepage": "https://github.com/tekgnosis-net/technitium-console",
   "repository": {
     "type": "git",
-    "url": "https://github.com/maferick/technitium-console.git"
+    "url": "https://github.com/tekgnosis-net/technitium-console.git"
   },
   "scripts": {
     "dev": "vite",

@@ -218,7 +218,9 @@ export const setPermissions = (section: string, groupPermissions: string, userPe
 // ---- logs (diagnostic) ----
 export interface LogFile { fileName: string; size: string }
 export async function getLogFiles() { return call<{ response: { logFiles: LogFile[] } }>('/logs/list', {}).then(r => r.response.logFiles) }
-export const getLogText = (fileName: string) => fetchFile('/logs/download', { fileName }).then(r => r.text())
+/** Text of a log file; `limitMb` > 0 asks the server for only the first that many megabytes. */
+export const getLogText = (fileName: string, limitMb = 0) =>
+  fetchFile('/logs/download', limitMb > 0 ? { fileName, limit: limitMb } : { fileName }).then(r => r.text())
 export const downloadLog = (fileName: string) => saveFile('/logs/download', { fileName }, `${fileName}.log`)
 export const deleteLog = (log: string) => call('/logs/delete', { log })
 

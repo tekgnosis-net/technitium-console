@@ -3,7 +3,7 @@
 A modern, fast web UI for [Technitium DNS Server](https://github.com/TechnitiumSoftware/DnsServer), built on its REST API.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-a3e635.svg)](LICENSE)
-[![CI](https://github.com/maferick/technitium-console/actions/workflows/ci.yml/badge.svg)](https://github.com/maferick/technitium-console/actions/workflows/ci.yml)
+[![CI](https://github.com/tekgnosis-net/technitium-console/actions/workflows/ci.yml/badge.svg)](https://github.com/tekgnosis-net/technitium-console/actions/workflows/ci.yml)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-a3e635.svg)](CONTRIBUTING.md)
 ![React](https://img.shields.io/badge/React-18-1f2937.svg)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-1f2937.svg)
@@ -53,7 +53,8 @@ Near-complete parity with the stock admin UI, plus a few quality-of-life extras:
   nodes at once where that makes sense (dashboard, clients, blocking, query log). See
   [Clusters](#clusters).
 - **DNS Lookup**, **logs** viewer.
-- A `Cmd/Ctrl-K` command palette, keyboard-friendly, dark, responsive.
+- A `Cmd/Ctrl-K` command palette, keyboard-friendly, dark, responsive (the menu folds behind a
+  button on small screens).
 
 ## Quick start (Docker)
 
@@ -65,7 +66,7 @@ stays same-origin (no CORS, the session token stays first-party). Point it at yo
 docker run -d --name technitium-console \
   -e TECHNITIUM_UPSTREAM=192.168.1.5:5380 \
   -p 8080:80 \
-  ghcr.io/maferick/technitium-console:latest
+  ghcr.io/tekgnosis-net/technitium-console:latest
 ```
 
 Then open `http://localhost:8080` and log in with your Technitium credentials.
@@ -73,11 +74,26 @@ Then open `http://localhost:8080` and log in with your Technitium credentials.
 Or with Compose (see [`docker-compose.yml`](docker-compose.yml)):
 
 ```bash
-TECHNITIUM_UPSTREAM=192.168.1.5:5380 docker compose up -d --build
+TECHNITIUM_UPSTREAM=192.168.1.5:5380 docker compose up -d
 ```
 
-The Compose file builds the image locally and forwards every setting listed under
-[Configuration](#configuration); put your values in an `.env` file next to it.
+The Compose file pulls the published image and forwards every setting listed under
+[Configuration](#configuration); put your values in an `.env` file next to it. Add `--build` to
+build the image from your checkout instead of pulling it.
+
+### Published images
+
+CI publishes `ghcr.io/tekgnosis-net/technitium-console` for `linux/amd64` and `linux/arm64`:
+
+| Tag | What it is |
+| --- | --- |
+| `latest` | The head of `main`. |
+| `1.2.3`, `1.2` | A release, from a `v1.2.3` git tag. |
+| `sha-abc1234` | One exact commit; use it to pin or roll back. |
+| `<branch>` | A branch published by hand: Actions, CI, "Run workflow", pick the branch. |
+
+Choose one with `CONSOLE_IMAGE` (Compose) or in the `docker run` command. To update a running
+Compose deployment: `docker compose pull && docker compose up -d`.
 
 ### Build the image yourself
 
@@ -113,6 +129,7 @@ stops the container with a message.
 | `CONSOLE_LOG_PAGE_SIZE` | `25` | 10 to 200 | Query Log rows loaded per step. |
 | `CONSOLE_LOG_REFRESH_SECONDS` | `15` | 0 to 3600 | Query Log auto-refresh interval; `0` turns it off. |
 | `CONSOLE_CLUSTER_REFRESH_SECONDS` | `30` | 5 to 3600 | How often the node list and the Cluster page refresh. |
+| `CONSOLE_LOG_VIEW_MAX_MB` | `2` | 0 to 100 | Most megabytes of a diagnostic log file the Logs viewer loads (from the start of the file); `0` loads the whole file. Download always gets the whole file. |
 | `CONSOLE_DEFAULT_NODE` | `cluster` | `cluster`, `self` | View selected on first visit to a clustered server: all nodes, or the connected node. |
 
 **Container**
@@ -121,6 +138,8 @@ stops the container with a message.
 | --- | --- | --- |
 | `TZ` | `UTC` | Time zone of the container's own log lines, for example `Australia/Sydney`. Times in the UI always follow the browser. |
 | `CONSOLE_PORT` | `8080` | Host port published by the Compose file. |
+| `CONSOLE_BIND` | `0.0.0.0` | Host address the Compose file publishes that port on; `127.0.0.1` keeps it local to the host, for use behind a reverse proxy. |
+| `CONSOLE_IMAGE` | `ghcr.io/tekgnosis-net/technitium-console:latest` | Image the Compose file runs; see [Published images](#published-images). |
 
 Put it behind your own reverse proxy for HTTPS, and restrict access the same way you would any DNS
 admin panel (VPN, IP allow-list, or auth at the proxy). See [SECURITY.md](SECURITY.md).

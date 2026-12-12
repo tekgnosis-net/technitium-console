@@ -10,7 +10,7 @@ of the project.
 
 ## Reporting bugs
 
-Open a [bug report](https://github.com/maferick/technitium-console/issues/new?template=bug_report.yml).
+Open a [bug report](https://github.com/tekgnosis-net/technitium-console/issues/new?template=bug_report.yml).
 The single most useful thing you can include is, from your browser DevTools (F12):
 
 - the **Console** tab: any red error text, and
@@ -24,7 +24,7 @@ Please redact any session tokens.
 Requirements: Node 20+ and a reachable Technitium DNS Server.
 
 ```bash
-git clone https://github.com/maferick/technitium-console.git
+git clone https://github.com/tekgnosis-net/technitium-console.git
 cd technitium-console
 npm install
 
@@ -42,6 +42,11 @@ Useful scripts:
 - `npm run build` - production build to `dist/`
 - `npm run preview` - serve the production build locally
 
+CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on every push and pull request,
+then builds the container image. Pull requests only build it; pushes to `main`, `v*` tags and manual
+runs publish it to GHCR (tags are listed in the README). The architectures built come from the
+repository variable `IMAGE_PLATFORMS` (default `linux/amd64,linux/arm64`).
+
 ## Project layout
 
 ```
@@ -50,6 +55,7 @@ src/
   lib/node.tsx      selected cluster node + the per-node react-query client
   lib/logMerge.ts   merges per-node query-log pages into one stream
   lib/config.ts     runtime dials read from /config.json (written at container start)
+  lib/records.ts    zone-record helpers (name qualification, safe replace)
   lib/format.ts     wording + display helpers (humanised labels, sorting)
   components/       Layout, command palette, reusable UI kit, Zone/DNSSEC modals
   pages/            one file per screen (Dashboard, Zones, DHCP, Settings, Admin, ...)

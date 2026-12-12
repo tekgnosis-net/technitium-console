@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Download, Trash2, X } from 'lucide-react'
 import { getLogFiles, getLogText, downloadLog, deleteLog } from '../lib/api'
 import { Card, CardHead, Spinner, Empty, toast } from '../components/ui'
+import { config } from '../lib/config'
 
 export default function Logs() {
   const qc = useQueryClient()
@@ -10,10 +11,17 @@ export default function Logs() {
   const [view, setView] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [loadingText, setLoadingText] = useState(false)
+  const [cut, setCut] = useState(false)
+  const maxMb = config.logViewMaxMb
 
   const open = async (f: string) => {
-    setView(f); setText(''); setLoadingText(true)
-    try { setText(await getLogText(f)) }
+    setView(f); setText(''); setCut(false); setLoadingText(true)
+    try {
+      const t = await getLogText(f, maxMb)
+      setText(t)
+      // The server cuts at a byte count; a full-size answer means there is more in the file.
+      setCut(maxMb > 0 && new Blob([t]).size >= maxMb * 1024 * 1024)
+    }
     catch (e: any) { setText(e?.message || 'Failed to load log.') } finally { setLoadingText(false) }
   }
   const del = async (f: string) => {
@@ -50,6 +58,12 @@ export default function Logs() {
               <h3 className="font-mono text-sm font-bold">{view}</h3>
               <button onClick={() => setView(null)} className="text-mut hover:text-white"><X size={18} /></button>
             </div>
+            {cut && (
+              <div className="border-b border-line bg-warn/10 px-5 py-2 text-xs text-warn">
+                Showing the first {maxMb} MB of this file.{' '}
+                <button className="underline" onClick={() => downloadLog(view).catch((e: any) => toast(e?.message || 'Download failed', 'err'))}>Download the whole file</button>
+              </div>
+            )}
             <pre className="flex-1 overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-dim">{loadingText ? 'Loading…' : text}</pre>
           </div>
         </div>

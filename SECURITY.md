@@ -9,7 +9,7 @@ passwords appear in URLs or in the proxy's access log.
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for security problems. Instead, use GitHub's private
-[Report a vulnerability](https://github.com/maferick/technitium-console/security/advisories/new)
+[Report a vulnerability](https://github.com/tekgnosis-net/technitium-console/security/advisories/new)
 flow. Include the version/image tag, reproduction steps, and impact. You'll get a response as
 soon as reasonably possible.
 

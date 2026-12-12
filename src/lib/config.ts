@@ -9,11 +9,13 @@ export interface RuntimeConfig {
   logRefreshSeconds: number
   /** How often the cluster node list is refreshed, in seconds. */
   clusterRefreshSeconds: number
+  /** Most megabytes of a diagnostic log file the Logs viewer loads; 0 means the whole file. */
+  logViewMaxMb: number
   /** Node view selected on first visit to a clustered server. */
   defaultNode: 'cluster' | 'self'
 }
 
-export const DEFAULTS: RuntimeConfig = { logPageSize: 25, logRefreshSeconds: 15, clusterRefreshSeconds: 30, defaultNode: 'cluster' }
+export const DEFAULTS: RuntimeConfig = { logPageSize: 25, logRefreshSeconds: 15, clusterRefreshSeconds: 30, logViewMaxMb: 2, defaultNode: 'cluster' }
 
 function int(v: unknown, def: number, min: number, max: number): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
@@ -27,6 +29,7 @@ export function parseConfig(raw: unknown): RuntimeConfig {
     logPageSize: int(r.logPageSize, DEFAULTS.logPageSize, 10, 200),
     logRefreshSeconds: int(r.logRefreshSeconds, DEFAULTS.logRefreshSeconds, 0, 3600),
     clusterRefreshSeconds: int(r.clusterRefreshSeconds, DEFAULTS.clusterRefreshSeconds, 5, 3600),
+    logViewMaxMb: int(r.logViewMaxMb, DEFAULTS.logViewMaxMb, 0, 100),
     defaultNode: r.defaultNode === 'self' ? 'self' : 'cluster',
   }
 }

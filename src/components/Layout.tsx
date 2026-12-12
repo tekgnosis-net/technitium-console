@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, ScrollText, Search, Globe, Network, FolderTree, Database, Blocks, Shield, ListFilter, Settings as Cog, Boxes, UserCog, FileText, Info, LogOut, Server, Command,
+  LayoutDashboard, ScrollText, Search, Globe, Network, FolderTree, Database, Blocks, Shield, ListFilter, Settings as Cog, Boxes, UserCog, FileText, Info, LogOut, Server, Command, Menu, X,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useNode, nodeLabel } from '../lib/node'
@@ -42,13 +43,20 @@ export default function Layout() {
   const nav = useNavigate()
   const singleNodePage = isAll && !ALL_NODE_PATHS.includes(pathname)
   const doLogout = async () => { await signOut(); nav('/login') }
+  // Small screens: the sidebar is a drawer behind the menu button; it closes on navigation.
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => { setMenuOpen(false) }, [pathname])
 
   return (
     <div className="min-h-screen">
       <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-bg/70 px-5 backdrop-blur-xl">
         <div className="flex items-center gap-2.5">
+          <button aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}
+            className="-ml-1.5 rounded-lg p-1.5 text-dim hover:bg-white/5 hover:text-white md:hidden">
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
           <div className="grid h-7 w-7 place-items-center rounded-lg bg-accent/15 text-accent shadow-glow"><Server size={16} /></div>
-          <span className="bg-gradient-to-r from-white to-[#d9f99d] bg-clip-text text-[17px] font-extrabold tracking-tight text-transparent">DNS Console</span>
+          <span className="hidden bg-gradient-to-r from-white to-[#d9f99d] bg-clip-text text-[17px] font-extrabold tracking-tight text-transparent min-[420px]:inline">DNS Console</span>
           {info?.dnsServerDomain && <span className="ml-1 hidden font-mono text-xs text-mut sm:inline">· {info.dnsServerDomain}</span>}
         </div>
         <div className="flex items-center gap-3">
@@ -78,7 +86,8 @@ export default function Layout() {
         </div>
       </header>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[232px] flex-col gap-3 overflow-y-auto border-r border-line bg-gradient-to-b from-surface/90 to-bg/90 px-3 pb-4 pt-[68px] backdrop-blur-xl md:flex">
+      {menuOpen && <div className="fixed inset-0 z-20 bg-black/55 md:hidden" onClick={() => setMenuOpen(false)} />}
+      <aside className={`fixed inset-y-0 left-0 z-30 ${menuOpen ? 'flex' : 'hidden'} w-[232px] flex-col gap-3 overflow-y-auto border-r border-line bg-gradient-to-b from-surface/90 to-bg/90 px-3 pb-4 pt-[68px] backdrop-blur-xl md:flex`}>
         {NAV.map(sec => (
           <div key={sec.group}>
             <div className="px-3 pb-2 pt-2 font-mono text-[10px] font-semibold tracking-[0.18em] text-mut">{sec.group.toUpperCase()}</div>
@@ -100,7 +109,9 @@ export default function Layout() {
         </div>
       </aside>
 
-      <main className="px-5 pb-14 pt-[72px] md:pl-[264px] md:pr-9"><Outlet /></main>
+      <main className="px-5 pb-14 pt-[72px] md:pl-[264px] md:pr-9">{/* Remount the page when the node selection changes: a form loaded from one node
+          must never be saved to another. */}
+        <Outlet key={node || 'single'} /></main>
       <CommandPalette />
       <Toaster />
     </div>

@@ -1,12 +1,15 @@
 # Example deployment. Point TECHNITIUM_UPSTREAM at your Technitium DNS Server's
 # web service (host:port), then browse to http://localhost:8080
 #
+#   docker compose up -d           pulls the published image (CONSOLE_IMAGE)
+#   docker compose up -d --build   builds it from this checkout instead
+#
 # Every dial below reads from the environment (or an .env file next to this one)
 # and falls back to the default shown. See "Configuration" in the README.
 services:
   technitium-console:
     build: .
-    image: technitium-console:local
+    image: "${CONSOLE_IMAGE:-ghcr.io/tekgnosis-net/technitium-console:latest}"
     container_name: technitium-console
     restart: unless-stopped
     environment:
@@ -27,6 +30,7 @@ services:
       CONSOLE_LOG_PAGE_SIZE: "${CONSOLE_LOG_PAGE_SIZE:-25}"
       CONSOLE_LOG_REFRESH_SECONDS: "${CONSOLE_LOG_REFRESH_SECONDS:-15}"
       CONSOLE_CLUSTER_REFRESH_SECONDS: "${CONSOLE_CLUSTER_REFRESH_SECONDS:-30}"
+      CONSOLE_LOG_VIEW_MAX_MB: "${CONSOLE_LOG_VIEW_MAX_MB:-2}"
       CONSOLE_DEFAULT_NODE: "${CONSOLE_DEFAULT_NODE:-cluster}"
     # When the upstream is named by hostname (needed for TLS verification) and those
     # names are served by the very DNS servers this console manages, pin them here so
@@ -35,4 +39,5 @@ services:
     #   - "ns1.example.com:192.168.1.5"
     #   - "ns2.example.com:192.168.1.6"
     ports:
-      - "${CONSOLE_PORT:-8080}:80"
+      # Host port and (optionally) the host address to listen on.
+      - "${CONSOLE_BIND:-0.0.0.0}:${CONSOLE_PORT:-8080}:80"

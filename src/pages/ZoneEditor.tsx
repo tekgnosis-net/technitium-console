@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, Trash2, Pencil, SlidersHorizontal, ShieldCheck } from 'lucide-react'
 import { getRecords, addRecord, deleteRecord, deleteZone, RTYPES, ZoneRecord } from '../lib/api'
 import { qtypeCls } from '../lib/format'
+import { qualifyName, replaceRecord } from '../lib/records'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
 import ZoneOptionsModal from '../components/ZoneOptionsModal'
 import DnssecModal from '../components/DnssecModal'
@@ -109,11 +110,20 @@ function RecordModal({ zone, edit, onClose, onDone }: { zone: string; edit: Zone
   const fields = RTYPES[type] || []
 
   const submit = async () => {
-    const domain = name === '@' || name === '' ? zone : (name.endsWith(zone) ? name : `${name}.${zone}`)
+    const domain = qualifyName(name, zone)
+    const newTtl = Number(ttl) || 3600
     setBusy(true)
     try {
-      if (edit) await deleteRecord(zone, edit.name || zone, edit.type, fieldsOf(edit.type, edit.rData))
-      await addRecord(zone, domain, type, Number(ttl) || 3600, vals)
+      if (edit) {
+        // The API's own update call names its "new value" parameters differently for every
+        // record type, so an edit stays remove + add, with the original put back on failure.
+        const oldName = edit.name || zone, oldFields = fieldsOf(edit.type, edit.rData)
+        await replaceRecord({
+          remove: () => deleteRecord(zone, oldName, edit.type, oldFields),
+          add: () => addRecord(zone, domain, type, newTtl, vals),
+          restore: () => addRecord(zone, oldName, edit.type, edit.ttl || 3600, oldFields),
+        })
+      } else await addRecord(zone, domain, type, newTtl, vals)
       toast(edit ? 'Record updated' : 'Record added'); onDone()
     } catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }

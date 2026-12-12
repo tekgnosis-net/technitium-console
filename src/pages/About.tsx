@@ -30,7 +30,7 @@ export default function About() {
         <div className="mt-5 flex flex-wrap gap-2">
           <a href="https://github.com/TechnitiumSoftware/DnsServer" target="_blank" className="btn-ghost"><Github size={15} /> Technitium</a>
           <a href="https://blog.technitium.com/" target="_blank" className="btn-ghost"><BookOpen size={15} /> Docs</a>
-          <a href="https://github.com/maferick/technitium-console" target="_blank" className="btn-ghost"><Boxes size={15} /> This UI</a>
+          <a href="https://github.com/tekgnosis-net/technitium-console" target="_blank" className="btn-ghost"><Boxes size={15} /> This UI</a>
         </div>
       </Card>
     </div>
