@@ -3,10 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { getDashboard } from '../lib/api'
 import { clientName, num } from '../lib/format'
 import { Card, CardHead, Spinner, Empty, Chip } from '../components/ui'
+import { config, every } from '../lib/config'
 
 export default function Clients() {
   const [q, setQ] = useState('')
-  const { data, isLoading } = useQuery({ queryKey: ['clients'], queryFn: () => getDashboard('LastDay'), refetchInterval: 15_000 })
+  const { data, isLoading } = useQuery({ queryKey: ['clients'], queryFn: () => getDashboard('LastDay'), refetchInterval: every(config.listRefreshSeconds) })
   const clients = (data?.topClients || []).filter(c =>
     !q || c.name.includes(q) || (c.domain || '').toLowerCase().includes(q.toLowerCase()))
 

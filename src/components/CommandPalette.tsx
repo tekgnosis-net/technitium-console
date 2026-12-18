@@ -69,6 +69,8 @@ export default function CommandPalette() {
           {list.length === 0 ? <div className="px-3 py-6 text-center text-sm text-mut">No matches</div> :
             list.map((c, idx) => (
               <button key={c.id} onMouseEnter={() => setI(idx)} onClick={() => choose(c)}
+                // keep the highlighted row visible while moving with the arrow keys
+                ref={idx === i ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
                 className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${idx === i ? 'bg-accent/15 text-white' : 'text-dim hover:bg-white/5'}`}>
                 <c.icon size={16} className={idx === i ? 'text-accent' : 'text-mut'} />
                 <span className="text-[13.5px] font-medium">{c.label}</span>

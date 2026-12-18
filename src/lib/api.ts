@@ -123,7 +123,7 @@ export interface Stats {
   totalBlocked: number; totalDropped: number; totalClients: number
   zones: number; cachedEntries: number; allowListZones: number; blockListZones: number
 }
-export interface ChartData { labels: string[]; datasets: { label: string; data: number[]; backgroundColor?: string | string[]; borderColor?: string }[] }
+export interface ChartData { /** How the server wants labels shown, e.g. "HH:mm" or "DD/MM HH:00". */ labelFormat?: string; labels: string[]; datasets: { label: string; data: number[]; backgroundColor?: string | string[]; borderColor?: string }[] }
 export interface TopItem { name: string; domain?: string; hits: number; rateLimited?: boolean }
 export interface DashboardResponse {
   stats: Stats; mainChartData: ChartData; queryResponseChartData: ChartData; queryTypeChartData: ChartData
@@ -131,7 +131,8 @@ export interface DashboardResponse {
 }
 // The active node is added by call(); with "all nodes" selected this is the cluster aggregate.
 export async function getDashboard(type: StatRange) {
-  return call<{ response: DashboardResponse }>('/dashboard/stats/get', { type }).then(r => r.response)
+  // utc: chart labels come back as UTC timestamps, to be shown in the viewer's own time zone.
+  return call<{ response: DashboardResponse }>('/dashboard/stats/get', { type, utc: true }).then(r => r.response)
 }
 // full top-N lists for the dashboard "More" modal
 export type TopStatsType = 'TopClients' | 'TopDomains' | 'TopBlockedDomains'
@@ -209,6 +210,22 @@ export interface ClusterState {
 }
 // Always answered by the connected node: "Self" in the result is the node behind the proxy.
 export async function getCluster() { return call<{ response: ClusterState }>('/admin/cluster/state', {}, { node: '' }).then(r => r.response) }
+// Cluster actions. Each is sent to the node that has to carry it out (`target`: a node's
+// domain name, or '' for the connected node), never to the node picked in the header.
+/** A secondary pulls its whole configuration from the primary again. */
+export const resyncNode = (target: string) => call('/admin/cluster/secondary/resync', {}, { node: target })
+/** A secondary takes over as primary; the former primary is deleted from the cluster. */
+export const promoteNode = (target: string, forceDeletePrimary: boolean) =>
+  call('/admin/cluster/secondary/promote', { forceDeletePrimary }, { node: target })
+/** A secondary drops its cluster configuration; forced, it does not tell the primary. */
+export const leaveCluster = (target: string, forceLeave: boolean) =>
+  call('/admin/cluster/secondary/leave', { forceLeave }, { node: target })
+/** The primary asks a secondary to leave, or (forced) deletes its entry without asking. */
+export const removeSecondary = (primaryTarget: string, secondaryNodeId: number, force: boolean) =>
+  call(force ? '/admin/cluster/primary/deleteSecondary' : '/admin/cluster/primary/removeSecondary', { secondaryNodeId }, { node: primaryTarget })
+/** Heartbeat and config-refresh timers, set on the primary for the whole cluster. */
+export const setClusterOptions = (primaryTarget: string, timers: Record<string, number>) =>
+  call('/admin/cluster/primary/setOptions', timers, { node: primaryTarget })
 
 // ---- cache browser ----
 export interface CacheRecord { name: string; type: string; ttl: string; rData: any; dnssecStatus?: string; lastUsedOn?: string }
@@ -265,6 +282,7 @@ export interface DnssecKey {
 }
 export interface DnssecProperties {
   name: string; type: string; disabled: boolean; dnssecStatus: string; dnsKeyTtl: number; dnssecPrivateKeys: DnssecKey[]
+  nsec3Iterations?: number; nsec3SaltLength?: number
 }
 export async function getDnssecProperties(zone: string) {
   return call<{ response: DnssecProperties }>('/zones/dnssec/properties/get', { zone }).then(r => r.response)
@@ -279,6 +297,8 @@ export const updateDnssecPrivateKey = (zone: string, keyTag: number, rolloverDay
 export const deleteDnssecPrivateKey = (zone: string, keyTag: number) => call('/zones/dnssec/properties/deletePrivateKey', { zone, keyTag })
 export const publishAllDnssecKeys = (zone: string) => call('/zones/dnssec/properties/publishAllPrivateKeys', { zone })
 export const rolloverDnssecKey = (zone: string, keyTag: number) => call('/zones/dnssec/properties/rolloverDnsKey', { zone, keyTag })
+/** Marks a key-signing key active once its DS record is at the parent, when the server cannot check that itself. */
+export const activateDnssecKsk = (zone: string, keyTag: number) => call('/zones/dnssec/properties/activateKskDnsKey', { zone, keyTag })
 export const retireDnssecKey = (zone: string, keyTag: number) => call('/zones/dnssec/properties/retireDnsKey', { zone, keyTag })
 export const convertToNSEC = (zone: string) => call('/zones/dnssec/properties/convertToNSEC', { zone })
 export const convertToNSEC3 = (zone: string) => call('/zones/dnssec/properties/convertToNSEC3', { zone })

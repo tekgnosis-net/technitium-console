@@ -6,6 +6,7 @@ import { relTime, timeAbs } from '../lib/format'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
 import { scopeParams, changedScopeParams, newScopeParams, StaticRoute, Exclusion, Reserved, VendorInfo, GenericOption } from '../lib/dhcp'
 import type { ParamMap } from '../lib/diff'
+import { config, every } from '../lib/config'
 
 const ipKey = (ip: string) => ip.split('.').map(n => n.padStart(3, '0')).join('.')
 
@@ -27,7 +28,7 @@ export default function Dhcp() {
 function Leases() {
   const qc = useQueryClient()
   const [q, setQ] = useState('')
-  const { data, isLoading } = useQuery({ queryKey: ['leases'], queryFn: getLeases, refetchInterval: 20_000 })
+  const { data, isLoading } = useQuery({ queryKey: ['leases'], queryFn: getLeases, refetchInterval: every(config.listRefreshSeconds) })
   const refresh = () => qc.invalidateQueries({ queryKey: ['leases'] })
   const reserve = async (l: any) => { try { await addReservedLease(l.scope, l.hardwareAddress, l.address, l.hostName || ''); toast(`Reserved ${l.address}`); refresh() } catch (e: any) { toast(e?.message || 'Failed', 'err') } }
   const unreserve = async (l: any) => { try { await removeReservedLease(l.scope, l.hardwareAddress); toast(`Reservation removed`); refresh() } catch (e: any) { toast(e?.message || 'Failed', 'err') } }

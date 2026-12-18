@@ -103,6 +103,10 @@ docker build -t technitium-console .
 docker run -d -e TECHNITIUM_UPSTREAM=192.168.1.5:5380 -p 8080:80 technitium-console
 ```
 
+Two build arguments pick the base images: `NODE_VERSION` (default `26`, only compiles the UI) and
+`NGINX_VERSION` (default `1.30`, the current stable line; what runs in the container). For example
+`docker build --build-arg NGINX_VERSION=1.30 -t technitium-console .`
+
 ## Configuration
 
 All settings are environment variables read when the container starts. Numbers outside the allowed
@@ -131,6 +135,8 @@ stops the container with a message.
 | `CONSOLE_LOG_REFRESH_SECONDS` | `15` | 0 to 3600 | Query Log auto-refresh interval; `0` turns it off. |
 | `CONSOLE_CLUSTER_REFRESH_SECONDS` | `30` | 5 to 3600 | How often the node list and the Cluster page refresh. |
 | `CONSOLE_LOG_VIEW_MAX_MB` | `2` | 0 to 100 | Most megabytes of a diagnostic log file the Logs viewer loads (from the start of the file); `0` loads the whole file. Download always gets the whole file. |
+| `CONSOLE_DASHBOARD_REFRESH_SECONDS` | `10` | 0 to 3600 | Dashboard auto-refresh interval; `0` turns it off. |
+| `CONSOLE_LIST_REFRESH_SECONDS` | `15` | 0 to 3600 | Auto-refresh interval of the live lists (clients, blocking, DHCP leases, sessions); `0` turns it off. |
 | `CONSOLE_DEFAULT_NODE` | `cluster` | `cluster`, `self` | View selected on first visit to a clustered server: all nodes, or the connected node. |
 
 **Container**
@@ -141,10 +147,16 @@ stops the container with a message.
 | `CONSOLE_PORT` | `8080` | Host port published by the Compose file. |
 | `CONSOLE_BIND` | `0.0.0.0` | Host address the Compose file publishes that port on; `127.0.0.1` keeps it local to the host, for use behind a reverse proxy. |
 | `CONSOLE_TRUSTED_PROXIES` | empty | Comma-separated IP addresses or CIDR ranges of your own reverse proxy in front of the console. Only then is its `X-Forwarded-For` header believed; see [Who Technitium sees](#who-technitium-sees). |
+| `CONSOLE_SECURITY_HEADERS` | `on` | `on` or `off`. Sends a content security policy that allows this origin only, plus no-sniff, no-referrer and no-framing headers, on everything the console serves. |
+| `CONSOLE_FRAME_ANCESTORS` | `'none'` | Who may show the console in a frame: `'none'`, `'self'`, or origins such as `https://portal.example.com` (space-separated). |
 | `CONSOLE_IMAGE` | `ghcr.io/tekgnosis-net/technitium-console:latest` | Image the Compose file runs; see [Published images](#published-images). |
 
 Put it behind your own reverse proxy for HTTPS, and restrict access the same way you would any DNS
 admin panel (VPN, IP allow-list, or auth at the proxy). See [SECURITY.md](SECURITY.md).
+
+The console fetches nothing from other sites: fonts, scripts and styles all ship in the image. It
+sends no `Strict-Transport-Security` header, because it serves plain HTTP; set that on the reverse
+proxy that terminates TLS.
 
 ### Who Technitium sees
 
@@ -174,6 +186,24 @@ itself and synced from there, whichever node is selected.
 **Settings** saves only the fields you changed (the button shows how many). That matters on a
 secondary node: Technitium forwards every cluster-wide setting it receives there to the primary, so
 sending the whole form back would push that node's copy of all of them to the entire cluster.
+
+The **Cluster** page shows every node and offers these actions in each node's menu. Each one is sent
+to the node that has to carry it out, whichever node is selected in the header:
+
+| Action | On | What it does |
+|---|---|---|
+| Resync config now | a secondary | Pulls the whole configuration from the primary again. |
+| Edit timers | the primary | Heartbeat and config-refresh intervals for the whole cluster. |
+| Promote to primary | a secondary | Resyncs from the primary, deletes it from the cluster and takes over. The former primary loses its cluster configuration, nothing else. |
+| Leave cluster | a secondary | Removes the node's cluster configuration and tells the primary. |
+| Remove from cluster | a secondary | The primary asks the node to leave. |
+
+Promote, leave and remove ask you to type the node's name. Each has a forced form for when the
+other side is unreachable or decommissioned (do not resync from, or inform, a dead primary; delete
+a dead secondary's entry without asking it); it is the only form offered while that node is down.
+These need the *Administration: Delete* permission (*Modify* for resync and timers). Creating,
+joining or deleting a cluster, and repairing a node's recorded address, are done in Technitium's
+own web console.
 
 The **Query Log** asks each node for its own entries and merges them by time, because a query-log
 app only returns the entries of the node that answers. Older entries are loaded step by step

@@ -11,6 +11,11 @@ server {
     # Settings restore uploads a backup zip through the proxy.
     client_max_body_size ${TECHNITIUM_MAX_UPLOAD_MB}m;
 ${NGX_REAL_IP}
+    # Security headers, written at container start (empty when CONSOLE_SECURITY_HEADERS=off).
+    # nginx drops inherited add_header lines in any block that has its own, so every
+    # location below that sets a header includes this file again.
+    include /etc/nginx/console-headers.inc;
+
     location /api/ {
         proxy_pass ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM};
         proxy_set_header Host $host;
@@ -26,17 +31,20 @@ ${NGX_BACKUP_LOCATION}
     # Runtime dials for the SPA, written at container start; never cached.
     location = /config.json {
         add_header Cache-Control "no-store";
+        include /etc/nginx/console-headers.inc;
     }
 
     location /assets/ {
         expires 7d;
         add_header Cache-Control "public, immutable";
+        include /etc/nginx/console-headers.inc;
     }
 
     # The page itself names the hashed asset files, so it is revalidated on every load:
     # after an image update a cached copy would point at files that no longer exist.
     location = /index.html {
         add_header Cache-Control "no-cache";
+        include /etc/nginx/console-headers.inc;
     }
 
     location / {

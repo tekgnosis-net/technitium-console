@@ -10,6 +10,7 @@ import { relTime, timeAbs } from '../lib/format'
 import { Card, CardHead, Chip, Spinner, Empty, Modal, Field, toast } from '../components/ui'
 import { changedSso } from '../lib/sso'
 import { useAuth } from '../lib/auth'
+import { config, every } from '../lib/config'
 
 const TABS = ['Sessions', 'Users', 'Groups', 'Permissions', 'Single Sign-On'] as const
 type Tab = typeof TABS[number]
@@ -78,7 +79,7 @@ function Sso() {
 
 function Sessions() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['sessions'], queryFn: getSessions, refetchInterval: 15_000 })
+  const { data, isLoading } = useQuery({ queryKey: ['sessions'], queryFn: getSessions, refetchInterval: every(config.listRefreshSeconds) })
   const [creating, setCreating] = useState(false)
   const revoke = async (s: any) => {
     if (s.isCurrentSession || !confirm(`Revoke ${s.username}'s session?`)) return

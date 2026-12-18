@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { settingsError } from '../settings'
 import { toForm, settingsParams, changedSettings, changedKeys } from '../settings'
 
 const loaded = {
@@ -84,5 +85,18 @@ describe('changedKeys', () => {
   it('lists what the user changed, without group companions', () => {
     const f = toForm(loaded); f.proxyPort = 1081; f.preferIPv6 = true
     expect(changedKeys(settingsParams(toForm(loaded)), settingsParams(f)).sort()).toEqual(['preferIPv6', 'proxyPort'])
+  })
+})
+
+describe('blanked text', () => {
+  const before = { dnsServerDomain: 'ns1.example', webServiceRealIpHeader: 'X-Forwarded-For', dnsOverHttpRealIpHeader: 'X-Real-IP', defaultRecordTtl: '3600' }
+  it('sends a blank real-IP header, which the server takes as "default" or "none"', () => {
+    expect(changedSettings(before, { ...before, webServiceRealIpHeader: '' })).toEqual({ webServiceRealIpHeader: '' })
+    expect(changedSettings(before, { ...before, dnsOverHttpRealIpHeader: '' })).toEqual({ dnsOverHttpRealIpHeader: '' })
+  })
+  it('refuses a blank server domain, which the server would silently ignore', () => {
+    expect(settingsError(before, { ...before, dnsServerDomain: '  ' })).toMatch(/Server domain/)
+    expect(settingsError(before, { ...before, dnsServerDomain: 'ns9.example' })).toBe('')
+    expect(settingsError(before, { ...before })).toBe('')
   })
 })

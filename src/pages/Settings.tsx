@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Plus, Trash2, Lock, AlertTriangle, Download, Upload } from 'lucide-react'
 import { getSettings, saveSettings, downloadBackup as fetchBackup, restoreSettings, BackupFlags } from '../lib/api'
 import { Card, CardHead, Spinner, Field, toast } from '../components/ui'
-import { toForm, settingsParams, changedSettings, changedKeys } from '../lib/settings'
+import { toForm, settingsParams, changedSettings, changedKeys, settingsError } from '../lib/settings'
 
 const TABS = ['General', 'Web Service', 'Optional Protocols', 'Proxy & Forwarders', 'Recursion', 'Blocking', 'TSIG', 'Backup & Restore'] as const
 type Tab = typeof TABS[number]
@@ -78,9 +78,10 @@ export default function Settings() {
   // Only what was edited is sent; see src/lib/settings.ts for why.
   const patch = changedSettings(settingsParams(base), settingsParams(f))
   const changeCount = changedKeys(settingsParams(base), settingsParams(f)).length
+  const problem = settingsError(settingsParams(base), settingsParams(f))
 
   const save = async () => {
-    if (changeCount === 0) return
+    if (changeCount === 0 || problem) return
     setBusy(true)
     try {
       await saveSettings(patch); toast(changeCount === 1 ? '1 setting saved' : `${changeCount} settings saved`)
@@ -112,9 +113,12 @@ export default function Settings() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-extrabold tracking-tight">Settings</h1>
-        <button className="btn-primary" disabled={busy || changeCount === 0} onClick={save} title={changeCount === 0 ? 'Nothing has been changed' : 'Only the settings you changed are sent'}>
-          <Save size={15} /> {busy ? 'Saving…' : changeCount === 0 ? 'No changes' : changeCount === 1 ? 'Save 1 change' : `Save ${changeCount} changes`}
-        </button>
+        <div className="flex items-center gap-3">
+          {problem && <span className="text-[12px] text-bad">{problem}</span>}
+          <button className="btn-primary" disabled={busy || changeCount === 0 || !!problem} onClick={save} title={problem || (changeCount === 0 ? 'Nothing has been changed' : 'Only the settings you changed are sent')}>
+            <Save size={15} /> {busy ? 'Saving…' : changeCount === 0 ? 'No changes' : changeCount === 1 ? 'Save 1 change' : `Save ${changeCount} changes`}
+          </button>
+        </div>
       </div>
       <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
         {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-4 py-1.5 text-[13px] font-semibold transition ${tab === t ? 'bg-surface3 text-accent' : 'text-dim hover:text-white'}`}>{t}</button>)}
@@ -162,7 +166,7 @@ export default function Settings() {
             <Field label="TLS certificate path"><input className="input w-full" autoComplete="off" value={f.webServiceTlsCertificatePath || ''} onChange={e => set('webServiceTlsCertificatePath', e.target.value)} /></Field>
             <Field label="TLS certificate password"><input className="input w-full" type="password" autoComplete="new-password" value={f.webServiceTlsCertificatePassword || ''} onChange={e => set('webServiceTlsCertificatePassword', e.target.value)} /></Field>
             <Field label="Reverse proxy addresses (one per line)"><textarea className="input min-h-[64px] w-full" value={toList(f.webServiceReverseProxyAddresses)} onChange={e => set('webServiceReverseProxyAddresses', e.target.value)} /></Field>
-            <Field label="Real IP header"><input className="input w-full" value={f.webServiceRealIpHeader || ''} onChange={e => set('webServiceRealIpHeader', e.target.value)} /></Field>
+            <Field label="Real IP header (blank = X-Real-IP)"><input className="input w-full" placeholder="X-Real-IP" value={f.webServiceRealIpHeader || ''} onChange={e => set('webServiceRealIpHeader', e.target.value)} /></Field>
           </div></Card>
           <Card><CardHead title="DNS listen endpoints" /><div className="space-y-3.5 p-5">
             <Field label="DNS listen endpoints (addr:port, one per line)"><textarea className="input min-h-[96px] w-full" value={toList(f.dnsServerLocalEndPoints)} onChange={e => set('dnsServerLocalEndPoints', e.target.value)} /></Field>

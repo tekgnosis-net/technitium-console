@@ -10,5 +10,8 @@ export default defineConfig({
       '/api': { target: process.env.TECHNITIUM_DEV_PROXY || 'http://localhost:5380', changeOrigin: true },
     },
   },
-  build: { outDir: 'dist', sourcemap: false },
+  // assetsInlineLimit 0: never embed small files (font subsets, icons) as data: URLs. The
+  // container's content security policy allows fonts from this origin only, so an inlined
+  // font would be blocked.
+  build: { outDir: 'dist', sourcemap: false, assetsInlineLimit: 0 },
 })

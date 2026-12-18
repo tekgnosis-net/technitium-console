@@ -31,7 +31,12 @@ services:
       CONSOLE_LOG_REFRESH_SECONDS: "${CONSOLE_LOG_REFRESH_SECONDS:-15}"
       CONSOLE_CLUSTER_REFRESH_SECONDS: "${CONSOLE_CLUSTER_REFRESH_SECONDS:-30}"
       CONSOLE_LOG_VIEW_MAX_MB: "${CONSOLE_LOG_VIEW_MAX_MB:-2}"
+      CONSOLE_DASHBOARD_REFRESH_SECONDS: "${CONSOLE_DASHBOARD_REFRESH_SECONDS:-10}"
+      CONSOLE_LIST_REFRESH_SECONDS: "${CONSOLE_LIST_REFRESH_SECONDS:-15}"
       CONSOLE_DEFAULT_NODE: "${CONSOLE_DEFAULT_NODE:-cluster}"
+      # ---- security headers (content security policy, no framing, ...) ----
+      CONSOLE_SECURITY_HEADERS: "${CONSOLE_SECURITY_HEADERS:-on}"
+      CONSOLE_FRAME_ANCESTORS: "${CONSOLE_FRAME_ANCESTORS:-'none'}"
       # ---- only when your own reverse proxy sits in front of the console ----
       CONSOLE_TRUSTED_PROXIES: "${CONSOLE_TRUSTED_PROXIES:-}"
     # When the upstream is named by hostname (needed for TLS verification) and those

@@ -75,8 +75,18 @@ const LISTS = new Set([
   'forwarders', 'tsigKeys', 'blockListUrls', 'blockingBypassList', 'webServiceLocalAddresses', 'webServiceReverseProxyAddresses',
   'dnsServerLocalEndPoints', 'dnsServerIPv4SourceAddresses', 'dnsServerIPv6SourceAddresses', 'dnsReverseProxyNetworkACL',
 ])
-// Text the server accepts as empty, meaning "remove the certificate".
-const CLEARABLE = new Set(['webServiceTlsCertificatePath', 'dnsTlsCertificatePath'])
+// Text the server accepts as empty: a blank certificate path removes the certificate, a blank
+// web service real-IP header goes back to the default (X-Real-IP), a blank DNS-over-HTTP
+// real-IP header is stored as blank.
+const CLEARABLE = new Set(['webServiceTlsCertificatePath', 'dnsTlsCertificatePath', 'webServiceRealIpHeader', 'dnsOverHttpRealIpHeader'])
+// Text the server silently ignores when blank; the form refuses it instead of pretending to save.
+const REQUIRED: Record<string, string> = { dnsServerDomain: 'Server domain cannot be blank.' }
+
+/** Why the form cannot be saved as it stands, or '' when it can. */
+export function settingsError(before: SettingsParams, after: SettingsParams): string {
+  for (const k of changedKeys(before, after)) if (REQUIRED[k] && norm(after[k]).trim() === '') return REQUIRED[k]
+  return ''
+}
 
 const norm = (v: unknown) => v === undefined || v === null ? '' : String(v)
 
@@ -100,8 +110,8 @@ export function changedSettings(before: SettingsParams, after: SettingsParams): 
     if (v !== '') out[k] = v
     else if (!changed.has(k)) continue           // an empty companion: leave it out
     else if (LISTS.has(k)) out[k] = 'false'      // a list the user emptied
-    else if (CLEARABLE.has(k)) out[k] = ''       // a certificate the user removed
-    // any other text the user blanked is left out: the server has no "unset" for it
+    else if (CLEARABLE.has(k)) out[k] = ''       // text the server accepts as blank
+    // any other blanked text is left out: the server has no "unset" for it (see REQUIRED)
   }
   return out
 }

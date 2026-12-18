@@ -97,6 +97,33 @@ if [ -n "$CONSOLE_TRUSTED_PROXIES" ]; then
   echo "technitium-console: trusting X-Forwarded-For from $CONSOLE_TRUSTED_PROXIES"
 fi
 
+# ---- security headers on everything the console serves ----
+# The page loads scripts, styles, fonts and data from its own origin only, so the content
+# security policy allows nothing else. Inline style attributes are allowed because the UI
+# and its charts set them; inline scripts are not. No HSTS: the container serves plain
+# HTTP and TLS belongs to the reverse proxy in front of it.
+: "${CONSOLE_SECURITY_HEADERS:=on}"
+: "${CONSOLE_FRAME_ANCESTORS:='none'}"
+case "$CONSOLE_SECURITY_HEADERS" in on|off) ;; *) die "CONSOLE_SECURITY_HEADERS must be on or off" ;; esac
+# Sources allowed to show the console in a frame: 'none', 'self', or origins such as https://portal.example.com
+case "$CONSOLE_FRAME_ANCESTORS" in ""|*[!A-Za-z0-9:/.*\'\ -]*) die "CONSOLE_FRAME_ANCESTORS must be 'none', 'self' or a space-separated list of origins" ;; esac
+if [ "$CONSOLE_SECURITY_HEADERS" = on ]; then
+  {
+    echo "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${CONSOLE_FRAME_ANCESTORS}\" always;"
+    echo 'add_header X-Content-Type-Options "nosniff" always;'
+    echo 'add_header Referrer-Policy "no-referrer" always;'
+    echo 'add_header Cross-Origin-Opener-Policy "same-origin" always;'
+    echo 'add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;'
+    # The older header for the same rule, for browsers that predate frame-ancestors.
+    [ "$CONSOLE_FRAME_ANCESTORS" = "'none'" ] && echo 'add_header X-Frame-Options "DENY" always;'
+    [ "$CONSOLE_FRAME_ANCESTORS" = "'self'" ] && echo 'add_header X-Frame-Options "SAMEORIGIN" always;'
+    true
+  } > /etc/nginx/console-headers.inc
+else
+  : > /etc/nginx/console-headers.inc
+  echo "technitium-console: security headers are off (CONSOLE_SECURITY_HEADERS=off)"
+fi
+
 export TECHNITIUM_UPSTREAM TECHNITIUM_UPSTREAM_SCHEME TECHNITIUM_PROXY_READ_TIMEOUT \
   TECHNITIUM_PROXY_CONNECT_TIMEOUT TECHNITIUM_MAX_UPLOAD_MB NGX_PRIMARY_EXTRA NGX_BACKUP_LOCATION NGX_REAL_IP
 envsubst '${TECHNITIUM_UPSTREAM} ${TECHNITIUM_UPSTREAM_SCHEME} ${TECHNITIUM_PROXY_READ_TIMEOUT} ${TECHNITIUM_PROXY_CONNECT_TIMEOUT} ${TECHNITIUM_MAX_UPLOAD_MB} ${NGX_PRIMARY_EXTRA} ${NGX_BACKUP_LOCATION} ${NGX_REAL_IP}' \
@@ -108,10 +135,12 @@ CONSOLE_LOG_PAGE_SIZE=$(clamp CONSOLE_LOG_PAGE_SIZE "$CONSOLE_LOG_PAGE_SIZE" 25 
 CONSOLE_LOG_REFRESH_SECONDS=$(clamp CONSOLE_LOG_REFRESH_SECONDS "$CONSOLE_LOG_REFRESH_SECONDS" 15 0 3600)
 CONSOLE_CLUSTER_REFRESH_SECONDS=$(clamp CONSOLE_CLUSTER_REFRESH_SECONDS "$CONSOLE_CLUSTER_REFRESH_SECONDS" 30 5 3600)
 CONSOLE_LOG_VIEW_MAX_MB=$(clamp CONSOLE_LOG_VIEW_MAX_MB "$CONSOLE_LOG_VIEW_MAX_MB" 2 0 100)
+CONSOLE_DASHBOARD_REFRESH_SECONDS=$(clamp CONSOLE_DASHBOARD_REFRESH_SECONDS "$CONSOLE_DASHBOARD_REFRESH_SECONDS" 10 0 3600)
+CONSOLE_LIST_REFRESH_SECONDS=$(clamp CONSOLE_LIST_REFRESH_SECONDS "$CONSOLE_LIST_REFRESH_SECONDS" 15 0 3600)
 : "${CONSOLE_DEFAULT_NODE:=cluster}"
 case "$CONSOLE_DEFAULT_NODE" in cluster|self) ;; *) die "CONSOLE_DEFAULT_NODE must be cluster or self" ;; esac
 cat > /usr/share/nginx/html/config.json <<JSON
-{"logPageSize":${CONSOLE_LOG_PAGE_SIZE},"logRefreshSeconds":${CONSOLE_LOG_REFRESH_SECONDS},"clusterRefreshSeconds":${CONSOLE_CLUSTER_REFRESH_SECONDS},"logViewMaxMb":${CONSOLE_LOG_VIEW_MAX_MB},"defaultNode":"${CONSOLE_DEFAULT_NODE}"}
+{"logPageSize":${CONSOLE_LOG_PAGE_SIZE},"logRefreshSeconds":${CONSOLE_LOG_REFRESH_SECONDS},"clusterRefreshSeconds":${CONSOLE_CLUSTER_REFRESH_SECONDS},"logViewMaxMb":${CONSOLE_LOG_VIEW_MAX_MB},"dashboardRefreshSeconds":${CONSOLE_DASHBOARD_REFRESH_SECONDS},"listRefreshSeconds":${CONSOLE_LIST_REFRESH_SECONDS},"defaultNode":"${CONSOLE_DEFAULT_NODE}"}
 JSON
 
 echo "technitium-console: proxying /api -> ${TECHNITIUM_UPSTREAM_SCHEME}://${TECHNITIUM_UPSTREAM}${TECHNITIUM_UPSTREAM_BACKUP:+ (failover: ${TECHNITIUM_UPSTREAM_BACKUP})}"

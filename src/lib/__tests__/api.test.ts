@@ -52,4 +52,9 @@ describe('parseConfig', () => {
     expect(c.defaultNode).toBe('self')
     expect(parseConfig({ defaultNode: 'bogus' }).defaultNode).toBe('cluster')
   })
+  it('reads the page refresh dials, with 0 meaning off', () => {
+    const c = parseConfig({ dashboardRefreshSeconds: 0, listRefreshSeconds: 99999 })
+    expect(c.dashboardRefreshSeconds).toBe(0)
+    expect(c.listRefreshSeconds).toBe(3600)
+  })
 })

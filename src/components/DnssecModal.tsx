@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, RefreshCw, ArrowUpCircle, StopCircle, Eye, ShieldOff } from 'lucide-react'
+import { Plus, Trash2, RefreshCw, ArrowUpCircle, StopCircle, Eye, ShieldOff, CheckCircle2 } from 'lucide-react'
 import {
   getDnssecProperties, getDS, signZone, unsignZone, addDnssecPrivateKey, updateDnssecPrivateKey,
-  deleteDnssecPrivateKey, publishAllDnssecKeys, rolloverDnssecKey, retireDnssecKey,
+  deleteDnssecPrivateKey, publishAllDnssecKeys, rolloverDnssecKey, retireDnssecKey, activateDnssecKsk,
   convertToNSEC, convertToNSEC3, updateNSEC3Params, updateDnsKeyTtl, DnssecKey, DsRecordInfo,
 } from '../lib/api'
 import { Modal, Field, Spinner, Chip, toast } from './ui'
@@ -46,7 +46,7 @@ export default function DnssecModal({ zone, onClose, onDone }: { zone: string; o
       {isLoading || !data ? <Spinner label="Loading DNSSEC..." /> :
         data.dnssecStatus === 'Unsigned'
           ? <SignForm zone={zone} onClose={onClose} onSigned={refresh} />
-          : <Manage zone={zone} status={data.dnssecStatus} dnsKeyTtl={data.dnsKeyTtl} keys={data.dnssecPrivateKeys} onClose={onClose} refresh={refresh} />}
+          : <Manage zone={zone} status={data.dnssecStatus} dnsKeyTtl={data.dnsKeyTtl} nsec3={{ iterations: data.nsec3Iterations ?? 0, saltLength: data.nsec3SaltLength ?? 0 }} keys={data.dnssecPrivateKeys} onClose={onClose} refresh={refresh} />}
     </Modal>
   )
 }
@@ -89,12 +89,13 @@ function SignForm({ zone, onClose, onSigned }: { zone: string; onClose: () => vo
   )
 }
 
-function Manage({ zone, status, dnsKeyTtl, keys, onClose, refresh }:
-  { zone: string; status: string; dnsKeyTtl: number; keys: DnssecKey[]; onClose: () => void; refresh: () => void }) {
+function Manage({ zone, status, dnsKeyTtl, nsec3, keys, onClose, refresh }:
+  { zone: string; status: string; dnsKeyTtl: number; nsec3: { iterations: number; saltLength: number }; keys: DnssecKey[]; onClose: () => void; refresh: () => void }) {
   const [adding, setAdding] = useState(false)
   const [ttl, setTtl] = useState(dnsKeyTtl)
-  const [iterations, setIterations] = useState(0)
-  const [saltLength, setSaltLength] = useState(0)
+  // Start from the zone's current values, so pressing Set without editing changes nothing.
+  const [iterations, setIterations] = useState(nsec3.iterations)
+  const [saltLength, setSaltLength] = useState(nsec3.saltLength)
   const [ds, setDs] = useState<DsRecordInfo[] | null>(null)
   const isNsec3 = status === 'SignedWithNSEC3'
   const hasGenerated = keys.some(k => k.state === 'Generated')
@@ -131,6 +132,8 @@ function Manage({ zone, status, dnsKeyTtl, keys, onClose, refresh }:
                     <div className="flex justify-end gap-1">
                       {!k.isRetiring && (k.state === 'Active' || k.state === 'Ready' || k.state === 'Published') &&
                         <button title="Rollover now" onClick={() => run(rolloverDnssecKey(zone, k.keyTag), 'Rollover started')} className="rounded-md p-1.5 text-mut hover:bg-white/10 hover:text-white"><RefreshCw size={13} /></button>}
+                      {k.keyType === 'KeySigningKey' && k.state === 'Ready' &&
+                        <button title="Activate: the DS record is at the parent zone" onClick={() => confirm(`Activate key ${k.keyTag}? Do this only once its DS record is published at the parent zone.`) && run(activateDnssecKsk(zone, k.keyTag), 'Key activated')} className="rounded-md p-1.5 text-mut hover:bg-ok/15 hover:text-ok"><CheckCircle2 size={13} /></button>}
                       {!k.isRetiring && k.state === 'Active' &&
                         <button title="Retire key" onClick={() => confirm(`Retire key ${k.keyTag}? There must be another active key.`) && run(retireDnssecKey(zone, k.keyTag), 'Key retiring')} className="rounded-md p-1.5 text-mut hover:bg-warn/15 hover:text-warn"><StopCircle size={13} /></button>}
                       {k.state === 'Generated' &&
@@ -164,8 +167,8 @@ function Manage({ zone, status, dnsKeyTtl, keys, onClose, refresh }:
           {isNsec3 && <div>
             <Title>NSEC3 parameters</Title>
             <div className="mt-2 flex gap-2">
-              <input className="input w-full" type="number" placeholder="iterations" value={iterations} onChange={e => setIterations(+e.target.value)} />
-              <input className="input w-full" type="number" placeholder="salt len" value={saltLength} onChange={e => setSaltLength(+e.target.value)} />
+              <input className="input w-full" type="number" min={0} title="Iterations" placeholder="iterations" value={iterations} onChange={e => setIterations(+e.target.value)} />
+              <input className="input w-full" type="number" min={0} title="Salt length (bytes)" placeholder="salt len" value={saltLength} onChange={e => setSaltLength(+e.target.value)} />
               <button className="btn-ghost text-xs" onClick={() => run(updateNSEC3Params(zone, iterations, saltLength), 'NSEC3 params updated')}>Set</button>
             </div>
           </div>}

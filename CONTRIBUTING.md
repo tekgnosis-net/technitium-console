@@ -56,6 +56,7 @@ src/
   lib/logMerge.ts   merges per-node query-log pages into one stream
   lib/config.ts     runtime dials read from /config.json (written at container start)
   lib/records.ts    zone-record helpers (name qualification, update parameters)
+  lib/cluster.ts    which cluster actions a node offers, and which node each request goes to
   lib/diff.ts       "send only what changed" for the save endpoints
   lib/settings.ts   settings form <-> API parameters (uses its own grouped diff)
   lib/dhcp.ts, lib/zoneOptions.ts, lib/sso.ts   the same for DHCP scopes, zone options and SSO
@@ -75,6 +76,9 @@ src/
   default and a clamp, forwarded in `docker-compose.yml` and listed in the README's Configuration
   section. UI dials go through `docker/40-set-upstream.sh` into `/config.json` and `lib/config.ts`.
 - API calls are POSTs with parameters in the body; never put the token or a secret in a URL.
+- Nothing is loaded from another origin and nothing is inlined: the container's content security
+  policy allows `'self'` only. Add fonts and other assets as packages or files in the repo, and
+  load the built image in a browser to check that the policy blocks nothing.
 - The API answers `ok` to parameter names it does not know, reads a missing parameter as "leave
   alone" and an empty one as "clear". So check every parameter name against the
   [server source](https://github.com/TechnitiumSoftware/DnsServer/tree/master/DnsServerCore), make

@@ -52,6 +52,51 @@ describe('wire format', () => {
   })
 })
 
+describe('cluster actions', () => {
+  it('sends each action to its own node, whatever node is selected in the header', async () => {
+    api.setActiveNode('ns1.example')
+    await api.resyncNode('ns2.example')
+    expect(last().url).toBe('/api/admin/cluster/secondary/resync')
+    expect(last().body.node).toBe('ns2.example')
+    await api.resyncNode('')
+    expect('node' in last().body).toBe(false)
+  })
+  it('promotes and leaves with the force flag under the server\'s names', async () => {
+    await api.promoteNode('ns2.example', true)
+    expect(last().url).toBe('/api/admin/cluster/secondary/promote')
+    expect(last().body).toMatchObject({ node: 'ns2.example', forceDeletePrimary: 'true' })
+    await api.leaveCluster('ns2.example', false)
+    expect(last().url).toBe('/api/admin/cluster/secondary/leave')
+    expect(last().body).toMatchObject({ node: 'ns2.example', forceLeave: 'false' })
+  })
+  it('asks a secondary to leave, or deletes its entry when forced, on the primary', async () => {
+    await api.removeSecondary('', 811905692, false)
+    expect(last().url).toBe('/api/admin/cluster/primary/removeSecondary')
+    expect(last().body.secondaryNodeId).toBe('811905692')
+    await api.removeSecondary('ns1.example', 811905692, true)
+    expect(last().url).toBe('/api/admin/cluster/primary/deleteSecondary')
+    expect(last().body).toMatchObject({ node: 'ns1.example', secondaryNodeId: '811905692' })
+  })
+  it('sets cluster timers on the primary', async () => {
+    await api.setClusterOptions('ns1.example', { configRefreshIntervalSeconds: 300 })
+    expect(last().url).toBe('/api/admin/cluster/primary/setOptions')
+    expect(last().body).toMatchObject({ node: 'ns1.example', configRefreshIntervalSeconds: '300' })
+  })
+})
+
+describe('other calls', () => {
+  it('asks for dashboard chart labels in UTC', async () => {
+    answer = { status: 'ok', response: { stats: {} } }
+    await api.getDashboard('LastHour')
+    expect(last().body).toMatchObject({ type: 'LastHour', utc: 'true' })
+  })
+  it('activates a key-signing key by tag', async () => {
+    await api.activateDnssecKsk('example.com', 12345)
+    expect(last().url).toBe('/api/zones/dnssec/properties/activateKskDnsKey')
+    expect(last().body).toMatchObject({ zone: 'example.com', keyTag: '12345' })
+  })
+})
+
 describe('sign-in', () => {
   it('sends the authenticator code when given', async () => {
     answer = { status: 'ok', token: 'N', username: 'alice', info: { version: '15' } }

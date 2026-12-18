@@ -4,6 +4,9 @@
 # Node only compiles the UI; nothing of it runs in the final image. Keep the version in
 # step with .github/workflows/ci.yml.
 ARG NODE_VERSION=26
+# nginx release line of the final image. Use the current stable line (nginx.org/en/download.html);
+# an old mainline line such as 1.27 stops getting fixes once the next one is out.
+ARG NGINX_VERSION=1.30
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -12,7 +15,7 @@ COPY . .
 RUN npm run build
 
 # --- serve with nginx, reverse-proxying /api to your Technitium server ---
-FROM nginx:1.27-alpine
+FROM nginx:${NGINX_VERSION}-alpine
 # The upstream is templated at container start from $TECHNITIUM_UPSTREAM.
 COPY nginx.conf.template /etc/nginx/technitium-console.conf.template
 # No RUN steps in this stage: it then cross-builds for other architectures without emulation.

@@ -15,6 +15,21 @@ export function relTime(iso: string): string {
 }
 export const timeAbs = (iso: string) => new Date(iso).toLocaleString('en-GB', { hour12: false })
 
+/**
+ * A dashboard chart label. The server sends a UTC timestamp and the pattern to show it in
+ * ("HH:mm", "DD/MM HH:00", "MM/YYYY", ...); the pattern is filled in from the viewer's own
+ * time zone. A label that is not a timestamp is shown as it came.
+ */
+export function chartLabel(label: string, labelFormat?: string): string {
+  const d = new Date(label)
+  if (!labelFormat || !/^\d{4}-\d{2}-\d{2}T/.test(label) || Number.isNaN(d.getTime())) return label
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  const parts: Record<string, string> = {
+    YYYY: String(d.getFullYear()), MM: p2(d.getMonth() + 1), DD: p2(d.getDate()), HH: p2(d.getHours()), mm: p2(d.getMinutes()),
+  }
+  return labelFormat.replace(/YYYY|MM|DD|HH|mm/g, t => parts[t])
+}
+
 // A client comes back as { name: ip, domain: hostname }. Prefer a clean hostname.
 export function clientName(item: { name: string; domain?: string }) {
   const host = item.domain?.replace(/\.(fritz\.box|lan|local)\.?$/i, '').replace(/\.$/, '')

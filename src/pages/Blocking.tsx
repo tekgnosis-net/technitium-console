@@ -3,9 +3,10 @@ import { ShieldCheck } from 'lucide-react'
 import { getDashboard } from '../lib/api'
 import { num, pct } from '../lib/format'
 import { Card, CardHead, RankRow, Spinner, Empty } from '../components/ui'
+import { config, every } from '../lib/config'
 
 export default function Blocking() {
-  const { data, isLoading } = useQuery({ queryKey: ['blocking'], queryFn: () => getDashboard('LastDay'), refetchInterval: 15_000 })
+  const { data, isLoading } = useQuery({ queryKey: ['blocking'], queryFn: () => getDashboard('LastDay'), refetchInterval: every(config.listRefreshSeconds) })
   if (isLoading || !data) return <Spinner label="Loading…" />
   const s = data.stats
   const maxB = Math.max(...data.topBlockedDomains.map(b => b.hits), 1)

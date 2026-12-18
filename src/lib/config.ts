@@ -11,11 +11,15 @@ export interface RuntimeConfig {
   clusterRefreshSeconds: number
   /** Most megabytes of a diagnostic log file the Logs viewer loads; 0 means the whole file. */
   logViewMaxMb: number
+  /** Dashboard auto-refresh interval in seconds; 0 turns it off. */
+  dashboardRefreshSeconds: number
+  /** Auto-refresh interval of the live lists (clients, blocking, DHCP leases, sessions); 0 turns it off. */
+  listRefreshSeconds: number
   /** Node view selected on first visit to a clustered server. */
   defaultNode: 'cluster' | 'self'
 }
 
-export const DEFAULTS: RuntimeConfig = { logPageSize: 25, logRefreshSeconds: 15, clusterRefreshSeconds: 30, logViewMaxMb: 2, defaultNode: 'cluster' }
+export const DEFAULTS: RuntimeConfig = { logPageSize: 25, logRefreshSeconds: 15, clusterRefreshSeconds: 30, logViewMaxMb: 2, dashboardRefreshSeconds: 10, listRefreshSeconds: 15, defaultNode: 'cluster' }
 
 function int(v: unknown, def: number, min: number, max: number): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
@@ -30,11 +34,16 @@ export function parseConfig(raw: unknown): RuntimeConfig {
     logRefreshSeconds: int(r.logRefreshSeconds, DEFAULTS.logRefreshSeconds, 0, 3600),
     clusterRefreshSeconds: int(r.clusterRefreshSeconds, DEFAULTS.clusterRefreshSeconds, 5, 3600),
     logViewMaxMb: int(r.logViewMaxMb, DEFAULTS.logViewMaxMb, 0, 100),
+    dashboardRefreshSeconds: int(r.dashboardRefreshSeconds, DEFAULTS.dashboardRefreshSeconds, 0, 3600),
+    listRefreshSeconds: int(r.listRefreshSeconds, DEFAULTS.listRefreshSeconds, 0, 3600),
     defaultNode: r.defaultNode === 'self' ? 'self' : 'cluster',
   }
 }
 
 export let config: RuntimeConfig = DEFAULTS
+
+/** A refresh dial as react-query wants it: milliseconds, or false when the dial is 0 (off). */
+export const every = (seconds: number): number | false => (seconds > 0 ? seconds * 1000 : false)
 
 export async function loadConfig(): Promise<void> {
   try {

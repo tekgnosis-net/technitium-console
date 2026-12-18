@@ -6,8 +6,9 @@ import {
   getDashboard, getTopStats, StatRange, DashboardResponse, TopItem, TopStatsType,
   addBlocked, addAllowed, temporarilyDisableBlocking, forceUpdateBlockLists, setBlockingEnabled,
 } from '../lib/api'
-import { num, pct, clientName, STAT_TILES } from '../lib/format'
+import { num, pct, clientName, chartLabel, STAT_TILES } from '../lib/format'
 import { Card, CardHead, RankRow, Spinner, Empty, Menu, MenuItem, Modal, toast } from '../components/ui'
+import { config, every } from '../lib/config'
 
 type ListKind = 'clients' | 'domains' | 'blocked'
 const STATS_TYPE: Record<ListKind, TopStatsType> = { clients: 'TopClients', domains: 'TopDomains', blocked: 'TopBlockedDomains' }
@@ -23,7 +24,7 @@ export default function Dashboard() {
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard', range],
     queryFn: () => getDashboard(range),
-    refetchInterval: 10_000,
+    refetchInterval: every(config.dashboardRefreshSeconds),
   })
 
   return (
@@ -51,7 +52,7 @@ function Body({ d, range }: { d: DashboardResponse; range: StatRange }) {
   // build series for the area chart
   const find = (l: string) => d.mainChartData.datasets.find(x => x.label === l)?.data || []
   const tot = find('Total'), blk = find('Blocked'), cac = find('Cached')
-  const series = d.mainChartData.labels.map((t, i) => ({ t, total: tot[i] ?? 0, blocked: blk[i] ?? 0, cached: cac[i] ?? 0 }))
+  const series = d.mainChartData.labels.map((l, i) => ({ t: chartLabel(l, d.mainChartData.labelFormat), total: tot[i] ?? 0, blocked: blk[i] ?? 0, cached: cac[i] ?? 0 }))
   const respData = d.queryResponseChartData.labels.map((name, i) => ({ name, value: d.queryResponseChartData.datasets[0]?.data[i] ?? 0 }))
   const respTotal = respData.reduce((a, b) => a + b.value, 0) || 1
 
@@ -84,9 +85,9 @@ function Body({ d, range }: { d: DashboardResponse; range: StatRange }) {
                     <stop offset="100%" stopColor="#a3e635" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="t" tick={{ fill: '#6b7585', fontSize: 10, fontFamily: 'JetBrains Mono' }} interval="preserveStartEnd" tickLine={false} axisLine={{ stroke: '#212c41' }} minTickGap={48} />
-                <YAxis tick={{ fill: '#6b7585', fontSize: 10, fontFamily: 'JetBrains Mono' }} tickLine={false} axisLine={false} width={42} />
-                <Tooltip contentStyle={{ background: '#16181d', border: '1px solid #333a47', borderRadius: 10, fontFamily: 'JetBrains Mono', fontSize: 12 }} labelStyle={{ color: '#a3acba' }} />
+                <XAxis dataKey="t" tick={{ fill: '#6b7585', fontSize: 10, fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace' }} interval="preserveStartEnd" tickLine={false} axisLine={{ stroke: '#212c41' }} minTickGap={48} />
+                <YAxis tick={{ fill: '#6b7585', fontSize: 10, fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace' }} tickLine={false} axisLine={false} width={42} />
+                <Tooltip contentStyle={{ background: '#16181d', border: '1px solid #333a47', borderRadius: 10, fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace', fontSize: 12 }} labelStyle={{ color: '#a3acba' }} />
                 <Area type="monotone" dataKey="total" name="Queries" stroke="#a3e635" strokeWidth={2} fill="url(#gTotal)" />
                 <Area type="monotone" dataKey="cached" name="Cached" stroke="#a78bfa" strokeWidth={1.5} fillOpacity={0} />
                 <Area type="monotone" dataKey="blocked" name="Blocked" stroke="#fbbf24" strokeWidth={1.5} fillOpacity={0} />
